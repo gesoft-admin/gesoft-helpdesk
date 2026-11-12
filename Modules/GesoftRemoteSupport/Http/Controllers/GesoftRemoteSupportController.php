@@ -125,7 +125,7 @@ class GesoftRemoteSupportController extends Controller
         $remote_id = null;
 
         try {
-            $created = $client->createSession(RemoteSession::hostnameMarker($conversation));
+            $created = $client->createSession(RemoteSession::hostnameMarker($conversation), $this->delivery($request));
             $remote_id = $created['id'];
 
             $approved = $client->approve($remote_id);
@@ -616,5 +616,19 @@ class GesoftRemoteSupportController extends Controller
         $this->authorize('viewCached', $conversation);
 
         return $conversation;
+    }
+
+    /**
+     * How the operator chose to deliver the client: `store` only when the
+     * Store is offered here and was picked; otherwise nothing is sent and the
+     * backend makes the usual exe link.
+     */
+    protected function delivery(Request $request)
+    {
+        if (config('gesoftremotesupport.store_delivery') && $request->input('delivery') === 'store') {
+            return 'store';
+        }
+
+        return null;
     }
 }

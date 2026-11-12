@@ -48,5 +48,7 @@
     "Client": "Client",
     "Microsoft Store app": "Aplicația din Microsoft Store",
     "Probably the same computer as session #:id": "Probabil același calculator ca sesiunea #:id",
-    "conversation #:number": "conversația #:number"
+    "conversation #:number": "conversația #:number",
+    "How the customer gets the support app": "Cum primește clientul aplicația de asistență",
+    "Download (exe)": "Descărcare (exe)"
 }

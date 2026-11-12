@@ -52,6 +52,18 @@
                 closes the open session (after a confirmation) and starts
                 another, so a failed attempt never strands the conversation.
             --}}
+            {{--
+                Only when the Store is offered: the operator decides how this
+                customer gets the client. The customer's link is the same either
+                way and its page shows only the way chosen here.
+            --}}
+            @if (config('gesoftremotesupport.store_delivery'))
+                <select class="form-control input-sm gesoft-rs-delivery" title="{{ __('How the customer gets the support app') }}"
+                        style="display:inline-block; width:auto; margin-bottom:4px">
+                    <option value="portable">{{ __('Download (exe)') }}</option>
+                    <option value="store">{{ __('Microsoft Store app') }}</option>
+                </select>
+            @endif
             <button type="button" class="btn btn-primary btn-sm gesoft-rs-start" @if ($session->isStarting()) disabled @endif
                     data-label-start="{{ __('Start Remote Support') }}"
                     data-label-renew="{{ __('New link') }}"

@@ -75,9 +75,14 @@ class HelpdeskClient
      * told the reply was bad. The session is left to expire on its own; there is
      * no listing fallback, on purpose.
      */
-    public function createSession($hostname)
+    public function createSession($hostname, $delivery = null)
     {
-        $reply = $this->request('POST', '/api/ops/sessions', ['hostname' => $hostname]);
+        $body = ['hostname' => $hostname];
+        // Sent only when the operator chose; an older backend never sees it.
+        if ($delivery !== null) {
+            $body['delivery'] = $delivery;
+        }
+        $reply = $this->request('POST', '/api/ops/sessions', $body);
 
         if (empty($reply['code']) || !is_string($reply['code'])) {
             throw new HelpdeskException(

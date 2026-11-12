@@ -287,15 +287,17 @@
     });
 
     $(document).on('click', '.gesoft-rs-start', function () {
-        var b = $(this);
+        var b = $(this),
+            delivery = panel().find('.gesoft-rs-delivery').val(),
+            extra = delivery ? { delivery: delivery } : {};
         if (b.data('renew')) {
             if (!window.confirm(b.data('confirm-renew'))) {
                 return;
             }
-            call(panel().data('url-start'), 'POST', { renew: 1 });
+            call(panel().data('url-start'), 'POST', $.extend({ renew: 1 }, extra));
             return;
         }
-        call(panel().data('url-start'), 'POST');
+        call(panel().data('url-start'), 'POST', extra);
     });
 
     $(document).on('click', '.gesoft-rs-close', function () {

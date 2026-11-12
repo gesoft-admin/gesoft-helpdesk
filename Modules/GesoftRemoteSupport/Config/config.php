@@ -61,4 +61,12 @@ return [
     // File transfer in the browser viewer, both directions, while the customer's
     // accepted remote control is active. Off unless set.
     'viewer_files' => env('GESOFT_REMOTE_SUPPORT_VIEWER_FILES', false),
+
+    /**
+     * Whether the operator may deliver the client through the Microsoft Store
+     * instead of the exe download. Needs the same offer switched on in
+     * helpdesk-rust (HELPDESK_STORE_CLIENT); the backend refuses a Store link
+     * otherwise. Off: no choice is shown and every link is the exe, as before.
+     */
+    'store_delivery' => env('GESOFT_REMOTE_SUPPORT_STORE', false),
 ];

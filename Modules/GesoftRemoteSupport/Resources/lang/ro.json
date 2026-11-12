@@ -44,5 +44,9 @@
     "That remote session no longer exists.": "Sesiunea la distanță nu mai există.",
     "Waiting for customer": "Se așteaptă clientul",
     "New link": "Link nou",
-    "The link sent earlier will stop working and the customer will need the new one. Continue?": "Linkul trimis anterior nu va mai funcționa, iar clientul va avea nevoie de cel nou. Continuați?"
+    "The link sent earlier will stop working and the customer will need the new one. Continue?": "Linkul trimis anterior nu va mai funcționa, iar clientul va avea nevoie de cel nou. Continuați?",
+    "Client": "Client",
+    "Microsoft Store app": "Aplicația din Microsoft Store",
+    "Probably the same computer as session #:id": "Probabil același calculator ca sesiunea #:id",
+    "conversation #:number": "conversația #:number"
 }

@@ -85,6 +85,15 @@
             regRow.hide();
         }
 
+        var clientRow = p.find('.gesoft-rs-client-row');
+        if (state.client_label) {
+            clientRow.find('.gesoft-rs-client').text(state.client_label);
+            clientRow.find('.gesoft-rs-same-instance').text(state.same_instance_label || '');
+            clientRow.show();
+        } else {
+            clientRow.hide();
+        }
+
         var linkRow = p.find('.gesoft-rs-link-row');
         if (state.customer_url) {
             linkRow.find('.gesoft-rs-link').attr('href', state.customer_url).text(state.customer_url);

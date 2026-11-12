@@ -112,6 +112,16 @@
                 <span class="gesoft-rs-key">{{ __('Registration') }}</span>
                 <span class="label {{ $session->registrationClass() }} gesoft-rs-registration">{{ $session->registrationLabel() }}</span>
             </li>
+            {{--
+                Only for the Microsoft Store build: which client, and whether an
+                earlier session reported the same installation. Self-reported,
+                so worded as "probably".
+            --}}
+            <li class="gesoft-rs-client-row" @if (!$session->clientLabel()) style="display:none" @endif>
+                <span class="gesoft-rs-key">{{ __('Client') }}</span>
+                <span class="gesoft-rs-val gesoft-rs-client">{{ $session->clientLabel() }}</span>
+                <span class="gesoft-rs-val gesoft-rs-same-instance help-block">{{ $session->sameInstanceLabel() }}</span>
+            </li>
             <li class="gesoft-rs-expires-row" @if (!$session->expires_at) style="display:none" @endif>
                 <span class="gesoft-rs-key">{{ __('Expires') }}</span>
                 <span class="gesoft-rs-val gesoft-rs-expires">{{ $session->expires_at ? $session->expires_at->toDateTimeString() : '' }}</span>

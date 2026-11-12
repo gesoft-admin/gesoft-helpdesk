@@ -58,7 +58,7 @@ class RemoteSession extends Model
 
     protected $fillable = [
         'conversation_id', 'status', 'helpdesk_session_id', 'code', 'remote_status',
-        'remote_id', 'registration', 'started_by_user_id', 'started_at', 'expires_at', 'synced_at',
+        'remote_id', 'registration', 'client_variant', 'same_instance_as', 'started_by_user_id', 'started_at', 'expires_at', 'synced_at',
         'closed_at',
     ];
 
@@ -244,7 +244,7 @@ class RemoteSession extends Model
      */
     public function applyRemoteRow(array $row)
     {
-        $before = [$this->remote_status, $this->remote_id, $this->registration, (string) $this->expires_at];
+        $before = $this->syncedFacts();
 
         if (!empty($row['status'])) {
             $this->remote_status = $row['status'];
@@ -261,6 +261,13 @@ class RemoteSession extends Model
         if (!empty($row['registration'])) {
             $this->registration = $row['registration'];
         }
+        // Written once by the service, at the claim; only ever set here too.
+        if (!empty($row['client_variant'])) {
+            $this->client_variant = substr((string) $row['client_variant'], 0, 20);
+        }
+        if (!empty($row['same_instance_as']) && is_int($row['same_instance_as'])) {
+            $this->same_instance_as = $row['same_instance_as'];
+        }
         if (!empty($row['expires_at'])) {
             try {
                 $this->expires_at = \Carbon\Carbon::parse($row['expires_at']);
@@ -271,7 +278,48 @@ class RemoteSession extends Model
 
         $this->synced_at = now();
 
-        return $before !== [$this->remote_status, $this->remote_id, $this->registration, (string) $this->expires_at];
+        return $before !== $this->syncedFacts();
+    }
+
+    private function syncedFacts()
+    {
+        return [
+            $this->remote_status, $this->remote_id, $this->registration,
+            $this->client_variant, $this->same_instance_as, (string) $this->expires_at,
+        ];
+    }
+
+    /**
+     * Which client the customer runs, or an empty string for the portable one
+     * (and before anything has claimed).
+     */
+    public function clientLabel()
+    {
+        return $this->client_variant === 'store' ? __('Microsoft Store app') : '';
+    }
+
+    /**
+     * "Probably the same computer as session #N", with the conversation that
+     * session belonged to when this helpdesk still has it. The installation
+     * identifier is self-reported, hence "probably".
+     */
+    public function sameInstanceLabel()
+    {
+        if (!$this->same_instance_as) {
+            return '';
+        }
+        $label = __('Probably the same computer as session #:id', ['id' => $this->same_instance_as]);
+        $earlier = self::where('helpdesk_session_id', $this->same_instance_as)->first();
+        if ($earlier && $earlier->conversation_id) {
+            $conversation = \App\Conversation::find($earlier->conversation_id);
+            // Only for an agent who may open that conversation anyway.
+            $user = auth()->user();
+            if ($conversation && $user && $user->can('view', $conversation)) {
+                $label .= ' ('.__('conversation #:number', ['number' => $conversation->number]).')';
+            }
+        }
+
+        return $label;
     }
 
     /**
@@ -321,6 +369,8 @@ class RemoteSession extends Model
             'registration'       => $this->registration ?: '',
             'registration_label' => $this->registrationLabel(),
             'registration_class' => $this->registrationClass(),
+            'client_label'       => $this->clientLabel(),
+            'same_instance_label' => $this->sameInstanceLabel(),
             'expires_at'    => $this->expires_at ? $this->expires_at->toDateTimeString() : '',
             'is_active'     => $this->isActive(),
             'is_busy'       => $this->isStarting(),

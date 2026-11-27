@@ -66,9 +66,8 @@
             @endif
             <button type="button" class="btn btn-primary btn-sm gesoft-rs-start" @if ($session->isStarting()) disabled @endif
                     data-label-start="{{ __('Start Remote Support') }}"
-                    data-label-renew="{{ __('New link') }}"
-                    data-confirm-renew="{{ __('The link sent earlier will stop working and the customer will need the new one. Continue?') }}">
-                {{ $session->isActive() ? __('New link') : __('Start Remote Support') }}
+                    data-label-renew="{{ __('Resend link') }}">
+                {{ $session->isActive() ? __('Resend link') : __('Start Remote Support') }}
             </button>
             {{--
                 Enabled once the customer's client has reported an ID

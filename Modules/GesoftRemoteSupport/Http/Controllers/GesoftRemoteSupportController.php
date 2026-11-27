@@ -70,28 +70,23 @@ class GesoftRemoteSupportController extends Controller
             return $this->error($e->userMessage(), RemoteSession::forConversation($conversation->id));
         }
 
-        // "New link": the agent gives up the open session on purpose — the
-        // customer's client failed, closed early, or the link went to the
-        // wrong place — and wants a fresh one in the same conversation. The
-        // old session is closed through the backend first, so its link stops
-        // working before the new one exists; one active session per
-        // conversation still holds.
+        // "Resend link": the customer lost the link, or the file it gave them
+        // (an antivirus held it, the download went astray). While the session
+        // still runs the same link is given again, and announced again so a
+        // chat posts it once more: the executable the customer already has and
+        // the link they get now are one and the same, so whichever they run
+        // works. It used to close the session and make a new one, which left a
+        // customer who ran the earlier file with a client that was refused.
+        // A session that has ended gets a new one below, as Start would; an
+        // agent who wants the old link dead on purpose closes it first.
         if ($request->input('renew')) {
-            $current = RemoteSession::forConversation($conversation->id);
-            if ($current->exists && $current->isActive()) {
-                if ($current->helpdesk_session_id) {
-                    try {
-                        $client->close($current->helpdesk_session_id);
-                    } catch (HelpdeskException $e) {
-                        if (!$e->meansAlreadyGone()) {
-                            return $this->error($e->userMessage(), $current);
-                        }
-                    }
-                }
-                $current->markClosed();
-                $current->save();
+            $current = $this->refresh(RemoteSession::forConversation($conversation->id), $client);
+            if ($current->exists && $current->isActive() && $current->helpdesk_session_id && $current->code) {
                 \Log::info(self::LOG_PREFIX.': conversation '.$conversation->id
-                    .' renewed: closed helpdesk session '.$current->helpdesk_session_id);
+                    .' resent the link of helpdesk session '.$current->helpdesk_session_id.' (agent '.$user->id.')');
+                \Eventy::action('gesoft.remote_support.started', $conversation, $current, $user);
+
+                return $this->success($current, ['access' => $this->access($request, $client, true)]);
             }
         }
 

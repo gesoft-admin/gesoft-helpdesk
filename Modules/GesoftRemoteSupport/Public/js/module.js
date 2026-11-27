@@ -122,7 +122,8 @@
         }
     }
 
-    // The start button reads "New link" while a session is open.
+    // The start button reads "Resend link" while a session is open: it gives
+    // the same link again (and posts it again in a chat), it does not end it.
     function startLabel(active) {
         var b = panel().find('.gesoft-rs-start');
         b.text(b.data(active ? 'label-renew' : 'label-start')).data('renew', active);
@@ -291,9 +292,6 @@
             delivery = panel().find('.gesoft-rs-delivery').val(),
             extra = delivery ? { delivery: delivery } : {};
         if (b.data('renew')) {
-            if (!window.confirm(b.data('confirm-renew'))) {
-                return;
-            }
             call(panel().data('url-start'), 'POST', $.extend({ renew: 1 }, extra));
             return;
         }

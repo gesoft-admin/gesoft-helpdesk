@@ -48,9 +48,9 @@
 
         <div class="gesoft-rs-actions">
             {{--
-                While a session is open the same button offers a new link: it
-                closes the open session (after a confirmation) and starts
-                another, so a failed attempt never strands the conversation.
+                While a session is open the same button resends its link: the
+                same code again, posted again in a chat. A session that has
+                ended gets a new one; Close ends a link on purpose.
             --}}
             {{--
                 Only when the Store is offered: the operator decides how this

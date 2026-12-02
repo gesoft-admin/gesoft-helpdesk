@@ -38,7 +38,11 @@ class ChatSession extends Model
      * Returns `[$session, $token]`. The token is handed to the visitor once and
      * not kept.
      */
-    public static function open(Conversation $conversation, $ip = null, $lang = null)
+    /**
+     * `$observed`: `$ip` is the address this server saw the visitor's browser
+     * connect from, not one a connected application reported for them.
+     */
+    public static function open(Conversation $conversation, $ip = null, $lang = null, $observed = false)
     {
         $token = Presence::newToken();
 
@@ -49,6 +53,7 @@ class ChatSession extends Model
             // What an agent can block if they have to, the way Live Helper
             // Chat keeps the visitor's address on the chat.
             'ip'              => \Modules\GesoftLiveChat\Support\Blocking::normalizeIp($ip),
+            'ip_observed'     => $observed && \Modules\GesoftLiveChat\Support\Blocking::normalizeIp($ip) !== null,
             'lang'            => $lang,
         ]);
 
@@ -95,7 +100,7 @@ class ChatSession extends Model
      *
      * Returns `[$session, $token]`, as `open()` does.
      */
-    public static function reopen(Conversation $conversation, $ip = null, $lang = null)
+    public static function reopen(Conversation $conversation, $ip = null, $lang = null, $observed = false)
     {
         $gone_after = (int) config('gesoftlivechat.gone_after');
 
@@ -109,7 +114,7 @@ class ChatSession extends Model
                 || ($gone_after > 0 && $newest->state($gone_after) !== Presence::HERE));
 
         if (!$gone) {
-            return self::open($conversation, $ip, $lang);
+            return self::open($conversation, $ip, $lang, $observed);
         }
 
         $token = Presence::newToken();
@@ -125,6 +130,7 @@ class ChatSession extends Model
 
         if ($ip) {
             $newest->ip = \Modules\GesoftLiveChat\Support\Blocking::normalizeIp($ip);
+            $newest->ip_observed = $observed && $newest->ip !== null;
         }
         if ($lang) {
             $newest->lang = $lang;
@@ -193,9 +199,20 @@ class ChatSession extends Model
      * their return is written too, so the operator is not left reading a
      * "left" line about somebody who is typing.
      */
-    public function seen()
+    public function seen($ip = null)
     {
         $dirty = false;
+
+        // The address the visitor's browser is on now, as this server saw it.
+        // A visitor who changed networks mid-chat is recorded where they are,
+        // and an address that came from a connected application is replaced
+        // by one observed here.
+        $ip = \Modules\GesoftLiveChat\Support\Blocking::normalizeIp($ip);
+        if ($ip !== null && ($this->ip !== $ip || !$this->ip_observed)) {
+            $this->ip = $ip;
+            $this->ip_observed = true;
+            $dirty = true;
+        }
 
         if (Presence::shouldTouch($this->ts($this->last_seen_at), time(), (int) config('gesoftlivechat.seen_every'))) {
             $this->last_seen_at = now();

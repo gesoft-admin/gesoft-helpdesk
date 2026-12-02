@@ -177,7 +177,7 @@ class ChatController extends Controller
         $conversation = $result['conversation'];
         $this->makeActive($conversation);
 
-        list(, $token) = ChatSession::open($conversation, $request->ip(), $lang);
+        list(, $token) = ChatSession::open($conversation, $request->ip(), $lang, true);
 
         \Log::info(self::LOG_PREFIX.': chat opened', [
             'conversation_id' => $conversation->id,
@@ -253,7 +253,7 @@ class ChatController extends Controller
         if ($conversation = $identity->openConversation()) {
             $identity->takeConversation($conversation->id);
 
-            list(, $token) = ChatSession::open($conversation, $request->ip(), $lang);
+            list(, $token) = ChatSession::open($conversation, $request->ip(), $lang, true);
             $request->merge(['token' => $token]);
 
             $response = $this->send($request);
@@ -309,7 +309,7 @@ class ChatController extends Controller
         // accounts sharing an email address share a customer.
         $identity->takeConversation($conversation->id);
 
-        list(, $token) = ChatSession::open($conversation, $request->ip(), $lang);
+        list(, $token) = ChatSession::open($conversation, $request->ip(), $lang, true);
 
         \Log::info(self::LOG_PREFIX.': chat opened from an application', [
             'conversation_id' => $conversation->id,
@@ -462,7 +462,7 @@ class ChatController extends Controller
         );
 
         $this->makeActive($conversation);
-        $session->seen();
+        $session->seen($request->ip());
         Typing::visitorStopped($conversation->id);
 
         // `since` stays for bubbles loaded before `id` existed. The bubble no
@@ -533,7 +533,7 @@ class ChatController extends Controller
         $typing = null;
 
         if ($open) {
-            $session->seen();
+            $session->seen($request->ip());
             $notice = $this->notice($conversation);
 
             if (Typing::enabled()) {

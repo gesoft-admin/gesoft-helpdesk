@@ -49,5 +49,19 @@
     "Probably the same computer as session #:id": "Probabil același calculator ca sesiunea #:id",
     "conversation #:number": "conversația #:number",
     "How the customer gets the support app": "Cum primește clientul aplicația de asistență",
-    "Download (exe)": "Descărcare (exe)"
+    "Download (exe)": "Descărcare (exe)",
+    "Admit the address the customer is chatting from to our RustDesk server, for as long as this session runs.": "Admite pe serverul nostru RustDesk adresa de pe care clientul scrie în chat, cât timp rulează această sesiune.",
+    "Our RustDesk server can only admit IPv4 addresses.": "Serverul nostru RustDesk poate admite doar adrese IPv4.",
+    "Our RustDesk server's firewall refused :ip. Ask the customer to open the link instead.": "Firewall-ul serverului nostru RustDesk a refuzat :ip. Rugați clientul să deschidă linkul.",
+    "RustDesk (official app)": "RustDesk (aplicația oficială)",
+    "Send the customer link. They download RustDesk there, or press \"I already have RustDesk installed\", and read you the ID RustDesk shows.": "Trimiteți clientului linkul. Acolo descarcă RustDesk sau apasă „Am deja RustDesk instalat”, apoi vă spune ID-ul afișat de RustDesk.",
+    "The chat module is not installed here, so there is no visitor address. Send the customer the link.": "Modulul de chat nu este instalat aici, deci nu există o adresă de vizitator. Trimiteți clientului linkul.",
+    "The chat visitor is not here now. Send them the link instead.": "Vizitatorul chatului nu este prezent acum. Trimiteți-i linkul.",
+    "The visitor reaches us over IPv6 (:ip), and our RustDesk server admits IPv4 only. Send them the link.": "Vizitatorul ajunge la noi prin IPv6 (:ip), iar serverul nostru RustDesk admite doar IPv4. Trimiteți-i linkul.",
+    "The visitor's address is not known yet. Wait until their chat reports in again (a few seconds), then try again.": "Adresa vizitatorului nu este încă cunoscută. Așteptați câteva secunde până când chatul lui raportează din nou, apoi încercați iar.",
+    "This conversation is not a chat, so there is no visitor address to unlock. Send the customer the link.": "Această conversație nu este un chat, deci nu există o adresă de vizitator de deblocat. Trimiteți clientului linkul.",
+    "This session cannot unlock an address any more. Check its status, or start a new one.": "Această sesiune nu mai poate debloca o adresă. Verificați starea ei sau porniți una nouă.",
+    "Unlock the chat visitor's address": "Deblochează adresa vizitatorului din chat",
+    "Unlocked address": "Adresă deblocată",
+    "Unlocking the visitor's address is only for an open session with the official RustDesk app.": "Deblocarea adresei vizitatorului este doar pentru o sesiune deschisă cu aplicația RustDesk oficială."
 }

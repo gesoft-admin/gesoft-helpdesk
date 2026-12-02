@@ -26,6 +26,7 @@
     var timer = null;
     var failures = 0;
     var accessBusy = false;
+    var admitBusy = false;
 
     // Messages this file writes itself, in the agent's interface language as
     // core rendered it. Everything else in the panel is translated server-side.
@@ -36,7 +37,8 @@
             failed: 'Request failed (HTTP {status}).',
             copied: 'copied',
             techNote: 'The links work for {minutes} minutes, and only on the machine that uses them first. That machine can then reach our server for {hours} hours.',
-            techNoFirewall: 'This server does not manage the firewall: the links only download the client.'
+            techNoFirewall: 'This server does not manage the firewall: the links only download the client.',
+            admitted: 'Unlocked: {ip}. The customer can connect now.'
         },
         ro: {
             unavailable: 'Asistența la distanță nu este disponibilă.',
@@ -44,7 +46,8 @@
             failed: 'Cererea a eșuat (HTTP {status}).',
             copied: 'copiat',
             techNote: 'Linkurile sunt valabile {minutes} minute și funcționează doar pe calculatorul care le folosește primul. Acel calculator poate accesa apoi serverul nostru {hours} ore.',
-            techNoFirewall: 'Acest server nu administrează firewall-ul: linkurile doar descarcă clientul.'
+            techNoFirewall: 'Acest server nu administrează firewall-ul: linkurile doar descarcă clientul.',
+            admitted: 'Deblocat: {ip}. Clientul se poate conecta acum.'
         }
     };
     var T = WORDS[String(document.documentElement.lang || 'en').slice(0, 2).toLowerCase()] || WORDS.en;
@@ -110,7 +113,18 @@
             expiresRow.hide();
         }
 
-        p.find('.gesoft-rs-hint').toggle(!!state.is_active);
+        // The official RustDesk app reports no ID: its own hint, the address
+        // the session holds open, and the button that unlocks the chat
+        // visitor's address. The same predicates the Blade view renders with.
+        p.find('.gesoft-rs-hint').toggle(!!state.is_active && !state.is_official);
+        p.find('.gesoft-rs-hint-official').toggle(!!state.is_official);
+        p.find('.gesoft-rs-admit-box').toggle(!!state.is_official);
+        if (!state.is_official) {
+            p.find('.gesoft-rs-admit-msg').removeClass('text-danger text-success').text('');
+        }
+        var ipRow = p.find('.gesoft-rs-ip-row');
+        ipRow.find('.gesoft-rs-ip').text(state.customer_ip || '');
+        ipRow.toggle(!!state.customer_ip);
         p.find('.gesoft-rs-start').prop('disabled', !!state.is_busy);
         startLabel(!!state.is_active);
         p.find('.gesoft-rs-close').prop('disabled', !state.is_active);
@@ -296,6 +310,45 @@
             return;
         }
         call(panel().data('url-start'), 'POST', extra);
+    });
+
+    // Unlock the chat visitor's address. Not through call(): this button has
+    // its own message line, which the session poll leaves alone, and one
+    // request in flight at a time whatever the poll does to the other buttons.
+    $(document).on('click', '.gesoft-rs-admit', function () {
+        var p = panel(),
+            button = $(this),
+            msg = p.find('.gesoft-rs-admit-msg');
+
+        if (admitBusy || !p.data('url-admit')) {
+            return;
+        }
+        admitBusy = true;
+        button.prop('disabled', true);
+        msg.removeClass('text-danger text-success').text('…');
+
+        $.ajax({
+            url: p.data('url-admit'),
+            type: 'POST',
+            dataType: 'json',
+            data: { _token: csrfToken() }
+        }).done(function (r) {
+            if (r && r.state) {
+                applyState(r.state);
+            }
+            if (r && r.status === 'success') {
+                msg.addClass('text-success').text(T.admitted.replace('{ip}', (r.state && r.state.customer_ip) || ''));
+            } else {
+                msg.addClass('text-danger').text((r && r.msg) || T.unavailable);
+            }
+        }).fail(function (xhr) {
+            msg.addClass('text-danger').text(
+                xhr.status === 419 ? T.expired : T.failed.replace('{status}', xhr.status)
+            );
+        }).always(function () {
+            admitBusy = false;
+            button.prop('disabled', false);
+        });
     });
 
     $(document).on('click', '.gesoft-rs-close', function () {

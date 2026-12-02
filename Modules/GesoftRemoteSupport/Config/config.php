@@ -69,4 +69,14 @@ return [
      * otherwise. Off: no choice is shown and every link is the exe, as before.
      */
     'store_delivery' => env('GESOFT_REMOTE_SUPPORT_STORE', false),
+
+    /**
+     * Whether the operator may deliver the stock RustDesk client ("RustDesk
+     * (official app)"). Needs HELPDESK_OFFICIAL_CLIENT_EXE in helpdesk-rust;
+     * the backend refuses the choice otherwise. The client never reports to
+     * the backend: the customer unlocks their address from the link's page,
+     * or the agent unlocks the chat visitor's address, and the customer reads
+     * the RustDesk ID out to the agent.
+     */
+    'official_delivery' => env('GESOFT_REMOTE_SUPPORT_OFFICIAL', false),
 ];

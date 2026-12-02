@@ -131,7 +131,11 @@ class GesoftLiveChatServiceProvider extends ServiceProvider
             // Plain text, the same shape the visitor's own messages take, so
             // the bubble renders it with the code path already in use rather
             // than a second one that has to be kept safe separately.
-            $body = __('To let us connect to your computer, open this link and run the tool it gives you:', [], $lang)
+            // The official RustDesk client is downloaded, or already installed,
+            // and its ID is read out to the agent: nothing reports it for them.
+            $body = (isset($session->delivery) && $session->delivery === 'official'
+                ? __('To let us connect to your computer, open this link, download RustDesk (or press "I already have RustDesk installed"), then tell us the ID RustDesk shows:', [], $lang)
+                : __('To let us connect to your computer, open this link and run the tool it gives you:', [], $lang))
                 .' '.$url;
 
             \App\Thread::createExtended(

@@ -48,6 +48,7 @@
     "The visitor cannot start a new chat while the block lasts, and this chat ends for them now.": "Vizitatorul nu poate porni un chat nou cât timp durează blocarea, iar acest chat se încheie acum pentru el.",
     "This conversation is no longer open.": "Această conversație nu mai este deschisă.",
     "To let us connect to your computer, open this link and run the tool it gives you:": "Ca să ne putem conecta la calculatorul dumneavoastră, deschideți acest link și rulați aplicația oferită:",
+    "To let us connect to your computer, open this link, download RustDesk (or press \"I already have RustDesk installed\"), then tell us the ID RustDesk shows:": "Ca să ne putem conecta la calculatorul dumneavoastră, deschideți acest link, descărcați RustDesk (sau apăsați „Am deja RustDesk instalat”), apoi spuneți-ne ID-ul afișat de RustDesk:",
     "Too many conversations were started from your connection. Please try again in a few minutes.": "Au fost pornite prea multe conversații de la conexiunea dumneavoastră. Încercați din nou peste câteva minute.",
     "Unblock": "Deblochează",
     "Web Chat": "Chat web",

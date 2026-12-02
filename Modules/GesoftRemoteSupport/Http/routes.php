@@ -45,6 +45,11 @@ Route::group([
 
     // Whether the agent's own address can reach our RustDesk server: GET
     // reads it, POST admits it. The panel shows the answer above Start.
+    Route::post('/gesoft-remote-support/{conversation_id}/admit-chat-ip', [
+        'uses'    => 'GesoftRemoteSupportController@admitChatIp',
+        'laroute' => true,
+    ])->name('gesoftremotesupport.admit_chat_ip');
+
     Route::match(['get', 'post'], '/gesoft-remote-support/{conversation_id}/access', [
         'uses'    => 'GesoftRemoteSupportController@technicianAccess',
         'laroute' => true,

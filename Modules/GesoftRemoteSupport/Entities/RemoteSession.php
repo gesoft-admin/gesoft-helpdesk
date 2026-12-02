@@ -59,8 +59,10 @@ class RemoteSession extends Model
     protected $fillable = [
         'conversation_id', 'status', 'helpdesk_session_id', 'code', 'remote_status',
         'remote_id', 'registration', 'client_variant', 'same_instance_as', 'started_by_user_id', 'started_at', 'expires_at', 'synced_at',
-        'closed_at',
+        'closed_at', 'delivery', 'customer_ip',
     ];
+
+    const DELIVERY_OFFICIAL = 'official';
 
     protected $dates = ['started_at', 'expires_at', 'synced_at', 'closed_at'];
 
@@ -80,6 +82,22 @@ class RemoteSession extends Model
     public function isActive()
     {
         return $this->status === self::STATUS_ACTIVE;
+    }
+
+    /** The stock RustDesk client: unlocked by address, ID read out by the customer. */
+    public function isOfficial()
+    {
+        return $this->delivery === self::DELIVERY_OFFICIAL;
+    }
+
+    /**
+     * The customer address the backend holds open for this session, while it
+     * runs. Shown for the official client only, and only for an active
+     * session: after it ends the address is no longer admitted.
+     */
+    public function admittedAddress()
+    {
+        return $this->isActive() && $this->isOfficial() && $this->customer_ip ? $this->customer_ip : '';
     }
 
     public function isStarting()
@@ -261,6 +279,17 @@ class RemoteSession extends Model
         if (!empty($row['registration'])) {
             $this->registration = $row['registration'];
         }
+        if (!empty($row['delivery']) && is_string($row['delivery'])) {
+            $this->delivery = substr($row['delivery'], 0, 20);
+        }
+        // The address the session holds open, for the official client only:
+        // for the others the backend also records the address the customer's
+        // page was polled from, which admits nothing by itself. Follows the
+        // backend, which moves it when the customer or the agent unlocks
+        // another address.
+        if ($this->isOfficial() && !empty($row['customer_ip']) && filter_var($row['customer_ip'], FILTER_VALIDATE_IP)) {
+            $this->customer_ip = $row['customer_ip'];
+        }
         // Written once by the service, at the claim; only ever set here too.
         if (!empty($row['client_variant'])) {
             $this->client_variant = substr((string) $row['client_variant'], 0, 20);
@@ -286,6 +315,7 @@ class RemoteSession extends Model
         return [
             $this->remote_status, $this->remote_id, $this->registration,
             $this->client_variant, $this->same_instance_as, (string) $this->expires_at,
+            $this->delivery, $this->customer_ip,
         ];
     }
 
@@ -374,6 +404,8 @@ class RemoteSession extends Model
             'expires_at'    => $this->expires_at ? $this->expires_at->toDateTimeString() : '',
             'is_active'     => $this->isActive(),
             'is_busy'       => $this->isStarting(),
+            'is_official'   => $this->isActive() && $this->isOfficial(),
+            'customer_ip'   => $this->admittedAddress(),
         ];
     }
 }

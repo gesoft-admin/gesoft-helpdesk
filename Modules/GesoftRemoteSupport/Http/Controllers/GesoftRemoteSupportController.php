@@ -120,7 +120,8 @@ class GesoftRemoteSupportController extends Controller
         $remote_id = null;
 
         try {
-            $created = $client->createSession(RemoteSession::hostnameMarker($conversation), $this->delivery($request));
+            $delivery = $this->delivery($request);
+            $created = $client->createSession(RemoteSession::hostnameMarker($conversation), $delivery);
             $remote_id = $created['id'];
 
             $approved = $client->approve($remote_id);
@@ -139,6 +140,10 @@ class GesoftRemoteSupportController extends Controller
             // would sit beside the new session's blank ID as if it described
             // it.
             $session->registration        = null;
+            // What the operator chose; the official client's address starts
+            // unknown, and is set when the customer or the agent unlocks one.
+            $session->delivery            = $delivery ?: 'portable';
+            $session->customer_ip         = null;
             $session->expires_at          = $this->parseTime(
                 isset($created['expires_at']) ? $created['expires_at'] : null
             );
@@ -336,7 +341,111 @@ class GesoftRemoteSupportController extends Controller
         ]);
     }
 
+    /**
+     * Unlock the chat visitor's address for this conversation's official
+     * RustDesk session: for a customer who will not, or cannot, open the link.
+     *
+     * The address is the one this server saw the visitor's own browser poll
+     * the chat from, recorded by the chat module (`ip_observed`); one a
+     * connected application reported is never used. Only a visitor who is
+     * here now counts. The backend admits it for the session's lifetime and
+     * releases whatever address the session held before.
+     */
+    public function admitChatIp(Request $request, $conversation_id)
+    {
+        $conversation = $this->authorized($conversation_id);
+        $session = RemoteSession::forConversation($conversation->id);
+
+        if (!config('gesoftremotesupport.official_delivery')
+            || !$session->isActive() || !$session->isOfficial() || !$session->helpdesk_session_id) {
+            return $this->error(__('Unlocking the visitor\'s address is only for an open session with the official RustDesk app.'), $session);
+        }
+        if (!$conversation->isChat()) {
+            return $this->error(__('This conversation is not a chat, so there is no visitor address to unlock. Send the customer the link.'), $session);
+        }
+
+        list($ip, $problem) = $this->visitorAddress($conversation);
+        if ($ip === null) {
+            return $this->error($problem, $session);
+        }
+
+        $client = new HelpdeskClient();
+        if (!$client->isConfigured()) {
+            return $this->error(__('Remote Support is not configured on this server.'), $session);
+        }
+
+        $expected = $session->helpdesk_session_id;
+        try {
+            $client->admitCustomer($expected, $ip);
+        } catch (HelpdeskException $e) {
+            switch ($e->httpStatus()) {
+                case 502:
+                    $msg = __('Our RustDesk server\'s firewall refused :ip. Ask the customer to open the link instead.', ['ip' => $ip]);
+                    break;
+                case 400:
+                case 409:
+                    $msg = __('Our RustDesk server can only admit IPv4 addresses.');
+                    break;
+                case 404:
+                    $msg = __('This session cannot unlock an address any more. Check its status, or start a new one.');
+                    break;
+                default:
+                    $msg = $e->userMessage();
+            }
+            \Log::info(self::LOG_PREFIX.': conversation '.$conversation->id.' could not unlock '.$ip
+                .' for helpdesk session '.$expected.' ('.$e->getMessage().')');
+
+            return $this->error($msg, $this->refresh(RemoteSession::forConversation($conversation->id), $client));
+        }
+
+        // Onto the session the admission was for, and only that one: a Close
+        // and a new Start may have reused this row while the call was out.
+        RemoteSession::where('conversation_id', $conversation->id)
+            ->where('helpdesk_session_id', $expected)
+            ->where('status', RemoteSession::STATUS_ACTIVE)
+            ->update(['customer_ip' => $ip, 'synced_at' => now()]);
+
+        \Log::info(self::LOG_PREFIX.': conversation '.$conversation->id.' unlocked the chat visitor\'s address '
+            .$ip.' for helpdesk session '.$expected.' (agent '.auth()->user()->id.')');
+
+        return $this->success(RemoteSession::forConversation($conversation->id));
+    }
+
     // ------------------------------------------------------------- internals
+
+    /**
+     * The chat visitor's address, as `[$ip, null]`, or `[null, $why]` with a
+     * sentence the agent can act on.
+     *
+     * The newest website chat session of the conversation that has not ended,
+     * if the visitor was seen in the last quarter of an hour, and only an
+     * address this server observed on their connection.
+     */
+    protected function visitorAddress($conversation)
+    {
+        $class = '\Modules\GesoftLiveChat\Entities\ChatSession';
+        if (!class_exists($class)) {
+            return [null, __('The chat module is not installed here, so there is no visitor address. Send the customer the link.')];
+        }
+
+        $chat = $class::where('conversation_id', $conversation->id)
+            ->whereNull('ended_at')
+            ->orderBy('last_seen_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->first();
+
+        if (!$chat || !$chat->last_seen_at || $chat->last_seen_at->lt(now()->subMinutes(15))) {
+            return [null, __('The chat visitor is not here now. Send them the link instead.')];
+        }
+        if (empty($chat->ip_observed) || !$chat->ip) {
+            return [null, __('The visitor\'s address is not known yet. Wait until their chat reports in again (a few seconds), then try again.')];
+        }
+        if (!filter_var($chat->ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return [null, __('The visitor reaches us over IPv6 (:ip), and our RustDesk server admits IPv4 only. Send them the link.', ['ip' => $chat->ip])];
+        }
+
+        return [$chat->ip, null];
+    }
 
     /** How the backend's audit trail names the agent. */
     protected function agentLabel($user)
@@ -462,6 +571,12 @@ class GesoftRemoteSupportController extends Controller
                 $session->remote_status       = null;
                 $session->remote_id           = null;
                 $session->registration        = null;
+                // Facts of the previous session on this row: a new one must not
+                // show the earlier client, delivery or unlocked address.
+                $session->client_variant      = null;
+                $session->same_instance_as    = null;
+                $session->delivery            = null;
+                $session->customer_ip         = null;
                 $session->started_by_user_id  = $user->id;
                 $session->started_at          = now();
                 $session->expires_at          = null;
@@ -614,14 +729,17 @@ class GesoftRemoteSupportController extends Controller
     }
 
     /**
-     * How the operator chose to deliver the client: `store` only when the
-     * Store is offered here and was picked; otherwise nothing is sent and the
-     * backend makes the usual exe link.
+     * How the operator chose to deliver the client: `store` or `official`,
+     * each only when it is offered here and was picked; otherwise nothing is
+     * sent and the backend makes the usual exe link.
      */
     protected function delivery(Request $request)
     {
         if (config('gesoftremotesupport.store_delivery') && $request->input('delivery') === 'store') {
             return 'store';
+        }
+        if (config('gesoftremotesupport.official_delivery') && $request->input('delivery') === RemoteSession::DELIVERY_OFFICIAL) {
+            return RemoteSession::DELIVERY_OFFICIAL;
         }
 
         return null;

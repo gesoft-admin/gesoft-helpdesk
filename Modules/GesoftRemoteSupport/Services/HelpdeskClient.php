@@ -241,6 +241,30 @@ class HelpdeskClient
         );
     }
 
+    /**
+     * Admit a customer address for an official-client session.
+     *
+     *   POST /api/ops/{id}/admit {"ip": …}
+     *     -> {admitted: true, firewall: "nft"|"off"}
+     *
+     * 400: not an IPv4 address. 404: the session is not live, not official or
+     * not ours. 502: the firewall refused the address; whatever the session
+     * held before is still held.
+     */
+    public function admitCustomer($id, $ip)
+    {
+        $reply = $this->request('POST', '/api/ops/'.((int) $id).'/admit', ['ip' => (string) $ip]);
+
+        if (!is_array($reply) || !isset($reply['admitted']) || $reply['admitted'] !== true) {
+            throw new HelpdeskException(
+                HelpdeskException::KIND_BAD_RESPONSE,
+                'admit reply was not understood'
+            );
+        }
+
+        return $reply;
+    }
+
     protected function accessReply($reply)
     {
         if (!is_array($reply) || !isset($reply['managed'], $reply['admitted'])

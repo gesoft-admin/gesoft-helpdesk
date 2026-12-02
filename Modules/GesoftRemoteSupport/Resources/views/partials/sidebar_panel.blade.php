@@ -15,7 +15,10 @@
      data-url-close="{{ route('gesoftremotesupport.close', ['conversation_id' => $conversation->id]) }}"
      data-url-status="{{ route('gesoftremotesupport.status', ['conversation_id' => $conversation->id]) }}"
      data-url-technician="{{ route('gesoftremotesupport.technician', ['conversation_id' => $conversation->id]) }}"
-     data-url-access="{{ route('gesoftremotesupport.access', ['conversation_id' => $conversation->id]) }}">
+     data-url-access="{{ route('gesoftremotesupport.access', ['conversation_id' => $conversation->id]) }}"
+     @if (config('gesoftremotesupport.official_delivery') && $conversation->isChat())
+     data-url-admit="{{ route('gesoftremotesupport.admit_chat_ip', ['conversation_id' => $conversation->id]) }}"
+     @endif>
 
     <div class="sidebar-block-header2">
         <strong>{{ __('Gesoft Remote Support') }}</strong>
@@ -42,8 +45,17 @@
             a client has told it an ID, which is not the same as that client
             being registered, reachable, or in a session with anyone.
         --}}
-        <div class="gesoft-rs-hint text-help" @if (!$session->isActive()) style="display:none" @endif>
+        @php($rsState = $session->toState())
+        <div class="gesoft-rs-hint text-help" @if (!$rsState['is_active'] || $rsState['is_official']) style="display:none" @endif>
             {{ __('Send the customer link. The RustDesk ID appears here once their client reports it.') }}
+        </div>
+        {{--
+            The official RustDesk app reports nothing to us: the customer
+            unlocks their address from the link's page (or the agent unlocks
+            the chat visitor's), and reads out the ID RustDesk shows.
+        --}}
+        <div class="gesoft-rs-hint-official text-help" @if (!$rsState['is_official']) style="display:none" @endif>
+            {{ __('Send the customer link. They download RustDesk there, or press "I already have RustDesk installed", and read you the ID RustDesk shows.') }}
         </div>
 
         <div class="gesoft-rs-actions">
@@ -57,11 +69,16 @@
                 customer gets the client. The customer's link is the same either
                 way and its page shows only the way chosen here.
             --}}
-            @if (config('gesoftremotesupport.store_delivery'))
+            @if (config('gesoftremotesupport.store_delivery') || config('gesoftremotesupport.official_delivery'))
                 <select class="form-control input-sm gesoft-rs-delivery" title="{{ __('How the customer gets the support app') }}"
                         style="display:inline-block; width:auto; margin-bottom:4px">
                     <option value="portable">{{ __('Download (exe)') }}</option>
-                    <option value="store">{{ __('Microsoft Store app') }}</option>
+                    @if (config('gesoftremotesupport.store_delivery'))
+                        <option value="store">{{ __('Microsoft Store app') }}</option>
+                    @endif
+                    @if (config('gesoftremotesupport.official_delivery'))
+                        <option value="official">{{ __('RustDesk (official app)') }}</option>
+                    @endif
                 </select>
             @endif
             <button type="button" class="btn btn-primary btn-sm gesoft-rs-start" @if ($session->isStarting()) disabled @endif
@@ -87,6 +104,21 @@
 
         <div class="gesoft-rs-msg text-help"></div>
 
+        {{--
+            Official app, chat conversations: unlock the address the visitor's
+            own browser is chatting from, for a customer who will not open the
+            link. Its own message line, so the session poll does not clear it.
+        --}}
+        @if (config('gesoftremotesupport.official_delivery') && $conversation->isChat())
+            <div class="gesoft-rs-admit-box" @if (!$rsState['is_official']) style="display:none" @endif>
+                <button type="button" class="btn btn-default btn-sm gesoft-rs-admit"
+                        title="{{ __('Admit the address the customer is chatting from to our RustDesk server, for as long as this session runs.') }}">
+                    {{ __('Unlock the chat visitor\'s address') }}
+                </button>
+                <div class="gesoft-rs-admit-msg text-help" role="status" aria-live="polite"></div>
+            </div>
+        @endif
+
         {{-- Details below the actions, so the buttons stay in the same place. --}}
         <ul class="sidebar-block-list gesoft-rs-list">
             <li>
@@ -107,6 +139,10 @@
                     <a href="{{ $session->customerUrl() ?: '#' }}" class="gesoft-rs-link" target="_blank" rel="noopener noreferrer">{{ $session->customerUrl() ?: '' }}</a>
                     <button type="button" class="btn btn-link btn-xs gesoft-rs-copy" title="{{ __('Copy') }}">{{ __('Copy') }}</button>
                 </span>
+            </li>
+            <li class="gesoft-rs-ip-row" @if (!$rsState['customer_ip']) style="display:none" @endif>
+                <span class="gesoft-rs-key">{{ __('Unlocked address') }}</span>
+                <span class="gesoft-rs-val gesoft-rs-ip">{{ $rsState['customer_ip'] }}</span>
             </li>
             <li>
                 <span class="gesoft-rs-key">{{ __('RustDesk ID') }}</span>

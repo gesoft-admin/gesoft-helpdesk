@@ -368,6 +368,29 @@ class RemoteSession extends Model
             : self::REMOTE_CLOSED;
     }
 
+    /**
+     * Save what was read about backend session `$backend_id`, if this row
+     * still stands for it.
+     *
+     * The row is per conversation and is reused: a Close and a new Start can
+     * land while a poll or a refresh is out at the backend, and its answer
+     * would otherwise close the new session or give it the old one's facts.
+     * Returns whether it saved; a caller that gets false reloads the row.
+     */
+    public function saveForBackendSession($backend_id)
+    {
+        return \DB::transaction(function () use ($backend_id) {
+            $current = self::where('id', $this->id)->lockForUpdate()->first();
+            if (!$current || (int) $current->helpdesk_session_id !== (int) $backend_id
+                || $current->status !== self::STATUS_ACTIVE) {
+                return false;
+            }
+            $this->save();
+
+            return true;
+        });
+    }
+
     /** Mark the session finished locally. The backend owns the real cleanup. */
     public function markClosed($remote_status = self::REMOTE_CLOSED)
     {

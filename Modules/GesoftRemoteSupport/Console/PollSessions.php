@@ -46,8 +46,9 @@ class PollSessions extends Command
         foreach ($sessions as $session) {
             $had_id = (bool) $session->remote_id;
 
+            $asked = $session->helpdesk_session_id;
             try {
-                $row = $client->findById($session->helpdesk_session_id);
+                $row = $client->findById($asked);
             } catch (HelpdeskException $e) {
                 // A backend we cannot reach is not evidence of anything. Leave
                 // the row alone and try again next minute.
@@ -56,12 +57,15 @@ class PollSessions extends Command
 
             if ($row === null) {
                 $session->markClosed($session->endedRemoteStatus($client));
-                $session->save();
+                // A Close and a new Start may have reused the row meanwhile.
+                $session->saveForBackendSession($asked);
                 continue;
             }
 
             $session->applyRemoteRow($row);
-            $session->save();
+            if (!$session->saveForBackendSession($asked)) {
+                continue;
+            }
 
             if (!$had_id && $session->remote_id) {
                 $ready++;

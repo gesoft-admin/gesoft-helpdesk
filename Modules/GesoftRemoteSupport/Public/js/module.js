@@ -119,8 +119,13 @@
         p.find('.gesoft-rs-hint').toggle(!!state.is_active && !state.is_official);
         p.find('.gesoft-rs-hint-official').toggle(!!state.is_official);
         p.find('.gesoft-rs-admit-box').toggle(!!state.is_official);
-        if (!state.is_official) {
-            p.find('.gesoft-rs-admit-msg').removeClass('text-danger text-success').text('');
+        // A confirmation stands only while the panel still shows the session
+        // and the address it was given for.
+        var admitMsg = p.find('.gesoft-rs-admit-msg'),
+            confirmed = admitMsg.data('confirmed');
+        if (!state.is_official
+            || (confirmed && (confirmed.session_ref !== state.session_ref || confirmed.ip !== state.customer_ip))) {
+            admitMsg.removeClass('text-danger text-success').removeData('confirmed').text('');
         }
         var ipRow = p.find('.gesoft-rs-ip-row');
         ipRow.find('.gesoft-rs-ip').text(state.customer_ip || '');
@@ -325,7 +330,7 @@
         }
         admitBusy = true;
         button.prop('disabled', true);
-        msg.removeClass('text-danger text-success').text('…');
+        msg.removeClass('text-danger text-success').removeData('confirmed').text('…');
 
         $.ajax({
             url: p.data('url-admit'),
@@ -333,13 +338,16 @@
             dataType: 'json',
             data: { _token: csrfToken() }
         }).done(function (r) {
-            if (r && r.state) {
-                applyState(r.state);
-            }
-            if (r && r.status === 'success') {
-                msg.addClass('text-success').text(T.admitted.replace('{ip}', (r.state && r.state.customer_ip) || ''));
+            var ok = r && r.status === 'success' && r.admitted;
+            if (ok) {
+                // Set before the state is drawn, so applyState drops it at once
+                // if the panel already shows another session or address.
+                msg.data('confirmed', r.admitted).addClass('text-success').text(T.admitted.replace('{ip}', r.admitted.ip));
             } else {
                 msg.addClass('text-danger').text((r && r.msg) || T.unavailable);
+            }
+            if (r && r.state) {
+                applyState(r.state);
             }
         }).fail(function (xhr) {
             msg.addClass('text-danger').text(

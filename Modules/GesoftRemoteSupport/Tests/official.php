@@ -129,14 +129,55 @@ try {
     $chatClass::where('conversation_id', $conversation->id)->update(['last_seen_at' => now()->subMinutes(20)]);
     check('a visitor not seen for a quarter of an hour is not here', $address(), null);
 
+    // A departed tab handed back to a visitor by an application: the address
+    // it held before no longer counts, with or without a new one.
+    $chatClass::where('conversation_id', $conversation->id)->delete();
+    list($tab) = $chatClass::open($conversation, '198.51.100.77', 'ro', true);
+    $tab->left_at = now();
+    $tab->save();
+    list($back) = $chatClass::reopen($conversation, '203.0.113.6', null);
+    check('reopen reuses the departed tab', $back->id, $tab->id);
+    check('and takes the application\'s address, unobserved', [$back->fresh()->ip, (bool) $back->fresh()->ip_observed], ['203.0.113.6', false]);
+    $back->left_at = now();
+    $back->save();
+    list($again) = $chatClass::reopen($conversation, null, null);
+    check('reopen without an address clears it', [$again->fresh()->ip, (bool) $again->fresh()->ip_observed], [null, false]);
+    check('so nothing is unlocked before the visitor polls', $address(), null);
+
+    // A poll that comes with a token the tab no longer holds writes nothing.
+    $stale = $chatClass::find($again->id);
+    $stale->token_hash = 'not-the-current-token';
+    $stale->seen('198.51.100.78');
+    check('a poll with a replaced token does not mark an address observed', (bool) $again->fresh()->ip_observed, false);
+
+    // ------------------------------------------- the endpoint's own refusals
+    $admit = function () use ($conversation) {
+        $r = (new GesoftRemoteSupportController())->admitChatIp(new Illuminate\Http\Request(), $conversation->id);
+
+        return $r->getData(true)['status'];
+    };
+    config(['gesoftremotesupport.official_delivery' => false]);
+    check('the endpoint refuses while the official app is not offered', $admit(), 'error');
+    config(['gesoftremotesupport.official_delivery' => true]);
+    check('the endpoint refuses without an open official session', $admit(), 'error');
+    $row = RemoteSession::forConversation($conversation->id);
+    $row->fill(['status' => RemoteSession::STATUS_ACTIVE, 'helpdesk_session_id' => 999999, 'code' => 'TEST', 'delivery' => 'portable']);
+    $row->save();
+    check('the endpoint refuses for another delivery', $admit(), 'error');
+    RemoteSession::where('conversation_id', $conversation->id)->update(['delivery' => 'official']);
+    if (!$conversation->isChat()) {
+        check('the endpoint refuses on a conversation that is not a chat', $admit(), 'error');
+    }
+    RemoteSession::where('conversation_id', $conversation->id)->delete();
+
     // ---------------------------------------------------------- the backend
     $client = new HelpdeskClient();
     if (!$client->isConfigured()) {
         echo "\nthe module is not configured: skipping the backend checks\n";
     } else {
         $made = $client->createSession(RemoteSession::hostnameMarker($conversation).' official test', 'official');
-        $client->approve($made['id']);
         try {
+            $client->approve($made['id']);
             $reply = $client->admitCustomer($made['id'], '198.51.100.75');
             check('the backend admits an address for an official session', $reply['admitted'], true);
             $row = $client->findById($made['id']);

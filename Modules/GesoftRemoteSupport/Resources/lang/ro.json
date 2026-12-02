@@ -63,5 +63,6 @@
     "This session cannot unlock an address any more. Check its status, or start a new one.": "Această sesiune nu mai poate debloca o adresă. Verificați starea ei sau porniți una nouă.",
     "Unlock the chat visitor's address": "Deblochează adresa vizitatorului din chat",
     "Unlocked address": "Adresă deblocată",
-    "Unlocking the visitor's address is only for an open session with the official RustDesk app.": "Deblocarea adresei vizitatorului este doar pentru o sesiune deschisă cu aplicația RustDesk oficială."
+    "Unlocking the visitor's address is only for an open session with the official RustDesk app.": "Deblocarea adresei vizitatorului este doar pentru o sesiune deschisă cu aplicația RustDesk oficială.",
+    "The session changed while the address was being unlocked. Check its status, and unlock again if needed.": "Sesiunea s-a schimbat în timp ce se debloca adresa. Verificați starea ei și deblocați din nou dacă e nevoie."
 }

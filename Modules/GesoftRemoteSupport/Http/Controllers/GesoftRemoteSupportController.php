@@ -197,8 +197,9 @@ class GesoftRemoteSupportController extends Controller
             return $this->error(__('Remote Support is not configured on this server.'), $session);
         }
 
+        $asked = $session->helpdesk_session_id;
         try {
-            $row = $client->findById($session->helpdesk_session_id);
+            $row = $client->findById($asked);
         } catch (HelpdeskException $e) {
             // A poll that cannot reach the backend says so and changes
             // nothing. An unreachable backend is not evidence a session ended.
@@ -214,7 +215,10 @@ class GesoftRemoteSupportController extends Controller
             $session->applyRemoteRow($row);
         }
 
-        $session->save();
+        if (!$session->saveForBackendSession($asked)) {
+            // Closed and restarted meanwhile: show what is there now.
+            $session = RemoteSession::forConversation($conversation->id);
+        }
 
         return $this->success($session);
     }
@@ -400,7 +404,7 @@ class GesoftRemoteSupportController extends Controller
 
         // Onto the session the admission was for, and only that one: a Close
         // and a new Start may have reused this row while the call was out.
-        RemoteSession::where('conversation_id', $conversation->id)
+        $updated = RemoteSession::where('conversation_id', $conversation->id)
             ->where('helpdesk_session_id', $expected)
             ->where('status', RemoteSession::STATUS_ACTIVE)
             ->update(['customer_ip' => $ip, 'synced_at' => now()]);
@@ -408,7 +412,16 @@ class GesoftRemoteSupportController extends Controller
         \Log::info(self::LOG_PREFIX.': conversation '.$conversation->id.' unlocked the chat visitor\'s address '
             .$ip.' for helpdesk session '.$expected.' (agent '.auth()->user()->id.')');
 
-        return $this->success(RemoteSession::forConversation($conversation->id));
+        $current = RemoteSession::forConversation($conversation->id);
+        if (!$updated) {
+            // The backend admitted it for a session this conversation no
+            // longer shows; say nothing that reads as unlocking the new one.
+            return $this->error(__('The session changed while the address was being unlocked. Check its status, and unlock again if needed.'), $current);
+        }
+
+        // Which session and which address, so the panel confirms exactly this
+        // and drops the confirmation once the panel shows something else.
+        return $this->success($current, ['admitted' => ['session_ref' => '#'.$expected, 'ip' => $ip]]);
     }
 
     // ------------------------------------------------------------- internals
@@ -652,8 +665,9 @@ class GesoftRemoteSupportController extends Controller
             return $session;
         }
 
+        $asked = $session->helpdesk_session_id;
         try {
-            $row = $client->findById($session->helpdesk_session_id);
+            $row = $client->findById($asked);
         } catch (HelpdeskException $e) {
             return $session;
         }
@@ -666,15 +680,17 @@ class GesoftRemoteSupportController extends Controller
             // is what made a later Start hand the agent back the dead session
             // instead of minting a new one.
             $session->markClosed($session->endedRemoteStatus($client));
-            $session->save();
 
-            return $session;
+            return $session->saveForBackendSession($asked)
+                ? $session
+                : RemoteSession::forConversation($session->conversation_id);
         }
 
         $session->applyRemoteRow($row);
-        $session->save();
 
-        return $session;
+        return $session->saveForBackendSession($asked)
+            ? $session
+            : RemoteSession::forConversation($session->conversation_id);
     }
 
     /** RFC3339 from the backend into a Carbon, or null if it will not parse. */

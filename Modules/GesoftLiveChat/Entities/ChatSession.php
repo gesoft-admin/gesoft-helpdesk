@@ -128,10 +128,12 @@ class ChatSession extends Model
             $newest->left_noted_at = null;
         }
 
-        if ($ip) {
-            $newest->ip = \Modules\GesoftLiveChat\Support\Blocking::normalizeIp($ip);
-            $newest->ip_observed = $observed && $newest->ip !== null;
-        }
+        // Always replaced, even by nothing: the tab is being handed to a
+        // visitor who may be somewhere else now, and the address left from
+        // before would otherwise still count as observed until their first
+        // poll records the real one.
+        $newest->ip = \Modules\GesoftLiveChat\Support\Blocking::normalizeIp($ip);
+        $newest->ip_observed = $observed && $newest->ip !== null;
         if ($lang) {
             $newest->lang = $lang;
         }
@@ -207,11 +209,22 @@ class ChatSession extends Model
         // A visitor who changed networks mid-chat is recorded where they are,
         // and an address that came from a connected application is replaced
         // by one observed here.
+        //
+        // The address and its flag are written together, and only while this
+        // tab still holds the token the poll came with: a reopen in between
+        // gives the row another token and another visitor's address, which
+        // must not come out marked as observed here.
         $ip = \Modules\GesoftLiveChat\Support\Blocking::normalizeIp($ip);
         if ($ip !== null && ($this->ip !== $ip || !$this->ip_observed)) {
-            $this->ip = $ip;
-            $this->ip_observed = true;
-            $dirty = true;
+            $written = self::where('id', $this->id)
+                ->where('token_hash', $this->token_hash)
+                ->update(['ip' => $ip, 'ip_observed' => true]);
+            if ($written) {
+                $this->ip = $ip;
+                $this->ip_observed = true;
+                $this->syncOriginalAttribute('ip');
+                $this->syncOriginalAttribute('ip_observed');
+            }
         }
 
         if (Presence::shouldTouch($this->ts($this->last_seen_at), time(), (int) config('gesoftlivechat.seen_every'))) {

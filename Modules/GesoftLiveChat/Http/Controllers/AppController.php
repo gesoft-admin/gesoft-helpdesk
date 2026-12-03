@@ -182,10 +182,11 @@ class AppController extends Controller
             return $this->fail('unauthorized', 401);
         }
 
-        // Whether a message left outside our hours could be answered at all.
-        // The panel asks because it has no form to collect an address in: the
-        // application is the one that knows, and if it has never told us one
-        // then "leave a message" would be an offer we cannot keep.
+        // Whether a message left outside our hours could be answered by email
+        // at all: the application is the one that knows the address. Panels
+        // no longer need it -- a first message is a chat either way, and the
+        // helpdesk says which promise it can keep (Support/OfflineReply) -- but
+        // one loaded before that change still reads it.
         $answerable = (bool) $customer->getMainEmail();
 
         $conversation = $identity->openConversation();

@@ -48,6 +48,18 @@ $contract = [
         'cost'  => 'Worst case of the set: agent replies would be emailed to a customer who has no address, silently, instead of reaching the chat.',
     ],
     [
+        'what'  => 'a chat reply can be emailed through core\'s own job',
+        'file'  => 'app/Jobs/SendReplyToCustomer.php',
+        'needs' => ['class SendReplyToCustomer', 'public function __construct($conversation, $threads, $customer'],
+        'cost'  => 'A reply in a chat opened while nobody was available no longer reaches a customer who has left the application (Support/OfflineReply).',
+    ],
+    [
+        'what'  => 'a conversation keeps arbitrary meta',
+        'file'  => 'app/Conversation.php',
+        'needs' => ['public function getMeta($key', 'public function setMeta($key, $value'],
+        'cost'  => 'Chats opened while nobody was available cannot be marked: no offline notice, no email when the customer has left.',
+    ],
+    [
         'what'  => 'a background action reaches module listeners',
         'file'  => 'app/Jobs/TriggerAction.php',
         'needs' => ['Eventy::action'],

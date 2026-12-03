@@ -77,6 +77,8 @@
             send: 'Trimite',
             waiting: 'Mulțumim! Un coleg vă răspunde în curând.',
             nobodyAvailable: 'Nu este niciun coleg disponibil chiar acum. Dacă nu puteți aștepta, lăsați-ne un mesaj și vă răspundem pe email.',
+            offlineReply: 'Nu suntem online acum. Am primit mesajul și vă răspundem aici; dacă între timp ieșiți din aplicație, primiți răspunsul pe email.',
+            offlineHistory: 'Nu suntem online acum. Am primit mesajul și vă răspundem aici; răspunsul îl găsiți și în lista conversațiilor.',
             typing: 'Un coleg scrie…',
             typingNamed: '{name} scrie…',
             sending: 'Se trimite…',
@@ -136,6 +138,8 @@
             send: 'Send',
             waiting: 'Thank you! Someone will be with you shortly.',
             nobodyAvailable: 'Nobody is available right now. If you cannot wait, leave us a message and we will answer by email.',
+            offlineReply: 'We are not online right now. We have your message and will answer here; if you have left the application by then, the answer comes by email.',
+            offlineHistory: 'We are not online right now. We have your message and will answer here; you will also find the answer in your conversations.',
             typing: 'Someone is typing…',
             typingNamed: '{name} is typing…',
             sending: 'Sending…',
@@ -252,6 +256,10 @@
     var FAST_MS = 1500;
     var QUIET_MS = 5000;
     var HIDDEN_MS = 30000;
+    // How often an open panel with no conversation asks again whether anybody
+    // is available, so the message form gives way to a chat when an agent
+    // comes in. See watchStatus().
+    var STATUS_MS = 30000;
     var ACTIVE_FOR_MS = 120000;
     // How long after the last keystroke the visitor still counts as typing.
     var TYPING_MS = 4000;
@@ -301,10 +309,6 @@
     // us after its own server asked the helpdesk for it. Held in this closure
     // and nowhere else: not in storage, not in the URL, not in the DOM.
     var appToken = null;
-    // Whether a message left outside our hours could be answered at all, which
-    // depends on the application having told us an address. The panel has no
-    // form to collect one in, so it asks rather than offers and then fails.
-    var canLeaveMessage = false;
     // Which conversation the panel is showing, when it is not the live chat:
     // the id of one opened from the history, or null. It decides where a
     // message goes, so it is the one piece of state here that must never be
@@ -858,6 +862,15 @@
         return T.errGeneric;
     }
 
+    // A chat opened while nobody was there: what will happen to it. Said once
+    // per conversation, whether the answer to the first message or a poll says
+    // it first.
+    function offlineNote(key) {
+        if (noticed[token + key]) { return; }
+        noticed[token + key] = true;
+        note(key === 'offline_reply' ? T.offlineReply : T.offlineHistory);
+    }
+
     // --------------------------------------------------------------- session
 
     function remember(t) {
@@ -1165,7 +1178,6 @@
                     return;
                 }
 
-                canLeaveMessage = !!res.offline;
                 hasHistory = !!res.history;
                 if (res.unread) { setUnread(res.unread.messages); }
                 paintNav();
@@ -1263,6 +1275,8 @@
                             copyIdentity(intro, offline);
                             show('offline');
                         });
+                    } else if (res.notice === 'offline_reply' || res.notice === 'offline_history') {
+                        offlineNote(res.notice);
                     } else {
                         note(T.waiting);
                     }
@@ -1537,13 +1551,13 @@
         // conversation active" -- and hands back a token, so from the next
         // message on this simply *is* the live chat.
         //
-        // Outside our hours a first message becomes an email conversation
-        // instead of a chat nobody will answer tonight, but only when there is
-        // an address to answer it at, which the helpdesk said when the panel
-        // resumed.
+        // Outside our hours a first message is still a chat: the helpdesk marks
+        // it as opened while nobody was there, so whoever comes in can answer
+        // it here, and by email if the person has gone by then. It says so in
+        // its answer, and the panel tells them at once.
         var path = viewing !== null ? 'app/reply'
             : token ? 'send'
-            : (EMBED && online === false && canLeaveMessage ? 'offline' : 'start');
+            : 'start';
         var payload = { token: token, message: text };
 
         if (path === 'app/reply') {
@@ -1638,6 +1652,7 @@
                 }
 
                 if (res.token) { remember(res.token); }
+                if (path === 'start' && res.offline) { offlineNote(res.offline); }
 
                 // The poll pointer is not moved to this message: an agent
                 // reply written since the last poll has a smaller id, and
@@ -1720,6 +1735,40 @@
             });
     }
 
+    // Somebody may come in while the panel is open with no conversation in it.
+    // Asked again every half minute, and only then: an open panel on a visible
+    // page, no chat in progress and nothing out of the history on screen.
+    // A visitor halfway through the message form when an agent arrives is
+    // moved to the chat with what they wrote, unless they are typing in it
+    // right now — then the next turn does it. In a panel embedded in an
+    // application only the status in the header changes: a first message
+    // there is a chat whatever the answer (see the send handler).
+    function watchStatus() {
+        setInterval(function () {
+            if (document.hidden || token || viewing !== null) { return; }
+            if (!EMBED && !panel.classList.contains('open')) { return; }
+
+            checkStatus().then(function (available) {
+                if (!available || token || panel.getAttribute('data-mode') !== 'offline') { return; }
+
+                var active = root.activeElement || document.activeElement;
+                if (active && offline.contains(active)) { return; }
+
+                var target = ASK ? intro : null;
+                if (target) {
+                    copyIdentity(offline, target);
+                    var from = offline.querySelector('[name=message]'),
+                        to = target.querySelector('[name=message]');
+                    if (from.value && !to.value) { to.value = from.value; }
+                } else if (!input.value) {
+                    input.value = offline.querySelector('[name=message]').value;
+                }
+                offline.querySelector('[name=message]').value = '';
+                show(ASK ? 'intro' : 'chat');
+            });
+        }, STATUS_MS);
+    }
+
     // Back to the tab: catch up at once rather than at the end of a hidden
     // tab's thirty-second wait.
     document.addEventListener('visibilitychange', function () {
@@ -1743,6 +1792,7 @@
     });
 
     words();
+    watchStatus();
     if (PAGE) { $('.wrap').classList.add('page'); }
     if (EMBED) { $('.wrap').classList.add('embed'); }
     document.body.appendChild(host);

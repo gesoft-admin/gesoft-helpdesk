@@ -18,6 +18,7 @@ use Modules\GesoftLiveChat\Entities\ChatSession;
 use Modules\GesoftLiveChat\Entities\ConnectedApp;
 use Modules\GesoftLiveChat\Support\Apps;
 use Modules\GesoftLiveChat\Support\Message;
+use Modules\GesoftLiveChat\Support\OfflineReply;
 use Modules\GesoftLiveChat\Support\Origin;
 use Modules\GesoftLiveChat\Support\Presence;
 use Modules\GesoftLiveChat\Support\Typing;
@@ -309,6 +310,16 @@ class ChatController extends Controller
         // accounts sharing an email address share a customer.
         $identity->takeConversation($conversation->id);
 
+        // Nobody here to answer: still a chat, so whoever comes in can pick it
+        // up while the person is in the application, but marked, so that a
+        // reply also goes by email if they have gone by then. See
+        // Support/OfflineReply.
+        $offline = null;
+        if (OfflineReply::shouldMark(true, AgentPresence::anyoneAvailable($mailbox))) {
+            $conversation->setMeta(OfflineReply::META, time(), true);
+            $offline = OfflineReply::notice(true, false, (bool) $customer->getMainEmail());
+        }
+
         list(, $token) = ChatSession::open($conversation, $request->ip(), $lang, true);
 
         \Log::info(self::LOG_PREFIX.': chat opened from an application', [
@@ -317,22 +328,32 @@ class ChatController extends Controller
             'provider'        => $identity->provider,
             // Where in the application they were when they opened the panel.
             'route'           => $app->route,
+            'offline'         => $offline !== null,
         ]);
 
         return $this->ok($request, [
-            'token' => $token,
-            'since' => $result['thread']->id ?? 0,
-            'id'    => $result['thread']->id ?? 0,
+            'token'   => $token,
+            'since'   => $result['thread']->id ?? 0,
+            'id'      => $result['thread']->id ?? 0,
+            // What to tell them now, rather than after `wait_after`: they are
+            // looking at a chat nobody is in.
+            'offline' => $offline,
         ]);
     }
 
     /**
      * A message left while nobody is available to chat.
      *
-     * It becomes an ordinary email conversation, answered by email like any
-     * other — which is what Live Helper Chat's offline form does too. An email
-     * address is therefore required whatever `require_email` says: without one
-     * the answer has nowhere to go.
+     * From a visitor, it becomes an ordinary email conversation, answered by
+     * email like any other — which is what Live Helper Chat's offline form
+     * does too. An email address is therefore required whatever
+     * `require_email` says: without one the answer has nowhere to go.
+     *
+     * From somebody an application signed in, it is a chat instead, marked as
+     * opened while nobody was there (Support/OfflineReply): we know who they
+     * are, and an agent arriving while they are still in the application
+     * should be able to answer them there. The panel no longer sends those
+     * here, but one loaded before this changed still may.
      *
      * Same protections as `start`: the bot trap, blocks and the start limit.
      */
@@ -351,25 +372,17 @@ class ChatController extends Controller
         }
 
         // Somebody an application signed in, writing to us outside our hours.
-        // Their address is the one their application vouched for, so there is
-        // nothing to ask for and nothing to check a typed address against.
-        $app = $this->appSession($request);
-        $identity = $app ? $app->identity() : null;
-
-        if ($app && (!$identity || !$identity->customer)) {
-            return $this->fail($request, __('Chat is not available right now.', [], $lang), 401, 'unavailable');
+        if ($app = $this->appSession($request)) {
+            return $this->startAsApp($request, $app, $body, $lang, $mailbox);
         }
 
-        if (!$app && ($refused = $this->refuseBots($request, $lang))) {
+        if ($refused = $this->refuseBots($request, $lang)) {
             return $refused;
         }
 
-        $email = $app ? $identity->customer->getMainEmail() : $this->email($request);
+        $email = $this->email($request);
 
-        // No address at all. For a visitor that means the form was not filled
-        // in; for an application identity it means the application has never
-        // told us one, and a message left here could only ever be read, never
-        // answered. Both are the same refusal.
+        // No address: the form was not filled in.
         if (!$email) {
             return $this->fail($request, __('Please leave an email address so we can reach you.', [], $lang), 422, 'email_required');
         }
@@ -378,11 +391,11 @@ class ChatController extends Controller
             return $refused;
         }
 
-        if ($app ? $this->tooManyAppStarts($identity) : $this->tooManyStarts($request)) {
+        if ($this->tooManyStarts($request)) {
             return $this->fail($request, __('Too many conversations were started from your connection. Please try again in a few minutes.', [], $lang), 429, 'too_many');
         }
 
-        $customer = $app ? $identity->customer : $this->customer($email, $request, $lang);
+        $customer = $this->customer($email, $request, $lang);
 
         // Marks the conversation as the form's before core announces it, so no
         // auto-reply goes to an address a stranger typed. See Support/Origin.
@@ -409,17 +422,8 @@ class ChatController extends Controller
             return $this->fail($request, __('Chat is not available right now.', [], $lang), 503, 'unavailable');
         }
 
-        // Theirs, and so in their history, where the answer will be waiting
-        // as well as in their inbox. Linked rather than taken: it is an email
-        // conversation, and the chat this person is in, if any, stays the one
-        // they are in.
-        if ($app) {
-            AppConversation::link($identity, $result['conversation']->id);
-        }
-
         \Log::info(self::LOG_PREFIX.': message left while nobody was available', [
             'conversation_id' => $result['conversation']->id,
-            'provider'        => $app ? $identity->provider : null,
         ]);
 
         return $this->ok($request, ['left' => true]);
@@ -1031,11 +1035,20 @@ class ChatController extends Controller
     /**
      * "Somebody will be with you shortly", or "nobody is available right now",
      * once the visitor has waited without an answer.
+     *
+     * A chat opened from an application while nobody was there says so from
+     * the start instead, whatever `wait_after` is: see Support/OfflineReply.
+     * One from an application that has waited until nobody is left is marked
+     * the same way then, rather than offered the message form — for them the
+     * chat already is the message, and the form would only open a second
+     * conversation about the same thing.
      */
     protected function notice(Conversation $conversation)
     {
         $wait_after = (int) config('gesoftlivechat.wait_after');
-        if ($wait_after <= 0) {
+        $marked = $conversation->getMeta(OfflineReply::META) !== null;
+
+        if (!$marked && $wait_after <= 0) {
             return null;
         }
 
@@ -1045,6 +1058,10 @@ class ChatController extends Controller
             ->exists();
         if ($agent_replied) {
             return null;
+        }
+
+        if ($marked) {
+            return OfflineReply::notice(true, false, $this->hasEmail($conversation));
         }
 
         $first = $conversation->threads()
@@ -1057,7 +1074,23 @@ class ChatController extends Controller
             return null;
         }
 
-        return AgentPresence::anyoneAvailable($conversation->mailbox) ? 'waiting' : 'nobody_available';
+        if (AgentPresence::anyoneAvailable($conversation->mailbox)) {
+            return 'waiting';
+        }
+
+        if (AppConversation::where('conversation_id', $conversation->id)->exists()) {
+            $conversation->setMeta(OfflineReply::META, time(), true);
+
+            return OfflineReply::notice(true, false, $this->hasEmail($conversation));
+        }
+
+        return 'nobody_available';
+    }
+
+    /** Whether an answer to this conversation could also go by email. */
+    protected function hasEmail(Conversation $conversation)
+    {
+        return $conversation->customer && (bool) $conversation->customer->getMainEmail();
     }
 
     /**

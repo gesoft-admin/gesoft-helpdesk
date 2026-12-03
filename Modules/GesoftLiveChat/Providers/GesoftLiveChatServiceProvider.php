@@ -4,6 +4,7 @@ namespace Modules\GesoftLiveChat\Providers;
 
 use Illuminate\Support\ServiceProvider;
 use Modules\GesoftLiveChat\Entities\ChatReceipt;
+use Modules\GesoftLiveChat\Support\OfflineReply;
 use Modules\GesoftLiveChat\Support\Origin;
 use Modules\GesoftLiveChat\Support\Presence;
 use Modules\GesoftLiveChat\Support\Receipts;
@@ -102,6 +103,11 @@ class GesoftLiveChatServiceProvider extends ServiceProvider
                 'replies'         => is_countable($replies) ? count($replies) : null,
                 'at'              => now()->toRfc3339String(),
             ]);
+
+            // A chat opened from an application while nobody was there: the
+            // reply also goes by email when the customer has left the
+            // application by the time it is sent. See Support/OfflineReply.
+            self::emailOfflineReply($conversation, $replies, $customer);
         }, 20, 3);
 
         // When an agent starts remote support from a chat, put the link in the
@@ -484,6 +490,63 @@ class GesoftLiveChatServiceProvider extends ServiceProvider
             \Modules\GesoftLiveChat\Entities\AgentPresence::isPresent($subscription->user_id),
             $already_waiting
         );
+    }
+
+    /**
+     * Email an agent's reply in a chat opened while nobody was available, if
+     * the customer is no longer in the application to read it there.
+     *
+     * Through core's own job, the one an email conversation's reply goes
+     * through, so the message looks, threads and is logged like any other
+     * reply from this mailbox. "Gone" is the same judgement the operator's
+     * "the visitor left" line uses (`gone_after`), with two minutes standing
+     * in when that is switched off — off there means "never write the line",
+     * not "nobody ever leaves", and here it would mean never emailing at all.
+     */
+    public static function emailOfflineReply($conversation, $replies, $customer)
+    {
+        if (!($conversation instanceof \App\Conversation) || !$conversation->isChat()
+            || $conversation->getMeta(OfflineReply::META) === null
+        ) {
+            return;
+        }
+
+        $customer = $customer ?: $conversation->customer;
+        $email = $customer ? $customer->getMainEmail() : null;
+
+        $gone_after = (int) config('gesoftlivechat.gone_after');
+        $gone_after = $gone_after > 0 ? $gone_after : 120;
+
+        $states = \Modules\GesoftLiveChat\Entities\ChatSession::where('conversation_id', $conversation->id)
+            ->whereNull('ended_at')
+            ->get()
+            ->map(function ($session) use ($gone_after) {
+                return $session->state($gone_after);
+            })
+            ->all();
+
+        if (!OfflineReply::shouldEmail(true, (bool) $email, $states)) {
+            return;
+        }
+
+        // Nothing to send unless the newest of them is an agent's message:
+        // the action also fires when there is nothing new for the customer.
+        $newest = null;
+        foreach ($replies as $reply) {
+            $newest = $reply;
+            break;
+        }
+        if (!$newest || (int) $newest->type !== \App\Thread::TYPE_MESSAGE) {
+            return;
+        }
+
+        \App\Jobs\SendReplyToCustomer::dispatch($conversation, $replies, $customer)
+            ->onQueue('emails');
+
+        \Log::info('GesoftLiveChat: reply in an offline chat emailed, the customer had left', [
+            'conversation_id' => $conversation->id,
+            'thread_id'       => $newest->id,
+        ]);
     }
 
     /**

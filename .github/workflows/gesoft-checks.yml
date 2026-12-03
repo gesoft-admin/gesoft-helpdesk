@@ -55,6 +55,12 @@ jobs:
       - name: Live chat blocking rules
         run: php Modules/GesoftLiveChat/Tests/blocking.php
 
+      # Ours, and pure: which application chats are marked as opened while
+      # nobody was available, what the panel promises, and when an agent's
+      # reply in one also goes by email.
+      - name: Live chat offline replies
+        run: php Modules/GesoftLiveChat/Tests/offline-reply.php
+
       # Not ours at all: this reads FreeScout's own source and fails when the
       # symbols and hooks the live chat module borrows have moved. It is the
       # only check that can see an upstream merge break chat, because our own

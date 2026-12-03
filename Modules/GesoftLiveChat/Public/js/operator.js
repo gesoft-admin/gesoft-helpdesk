@@ -478,6 +478,42 @@
         }, $('<div>').text(button.attr('aria-label') || 'OK').html());
     });
 
+    // "Switch to chat", on an email conversation an application user owns.
+    // The page reloads into the chat once the server has changed it.
+    $(document).on('click', '.gesoft-chat-to-chat', function (e) {
+        e.preventDefault();
+
+        var link = $(this), id = link.data('conversation-id');
+        if (!id || link.data('busy')) { return; }
+
+        function convert() {
+            link.data('busy', true);
+            $.post(base() + '/gesoft-live-chat/agent/' + id + '/to-chat', { _token: csrf() })
+                .done(function () { window.location.reload(); })
+                .fail(function (xhr) {
+                    link.data('busy', false);
+                    var msg = xhr && xhr.responseJSON && xhr.responseJSON.msg;
+                    if (msg && typeof showFloatingAlert === 'function') { showFloatingAlert('error', msg); }
+                });
+        }
+
+        var question = String(link.data('confirm') || '');
+
+        if (typeof showModalConfirm !== 'function') {
+            if (window.confirm(question)) { convert(); }
+            return;
+        }
+
+        showModalConfirm($('<div>').text(question).html(), 'gesoft-chat-to-chat-confirm', {
+            on_show: function (modal) {
+                modal.children().find('.gesoft-chat-to-chat-confirm:first').click(function () {
+                    modal.modal('hide');
+                    convert();
+                });
+            }
+        }, $('<div>').text(String(link.data('ok') || 'OK')).html());
+    });
+
     // "Block visitor…": a small dialog, built here from labels the server
     // translated. Every label goes in with .text(), never as markup.
     $(document).on('click', '.gesoft-chat-block-open', function (e) {

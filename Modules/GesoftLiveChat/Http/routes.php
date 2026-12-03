@@ -181,6 +181,12 @@ Route::group([
         'uses' => 'AgentController@end',
     ])->name('gesoftlivechat.agent.end');
 
+    // "Switch to chat" from the More Actions menu of an email conversation an
+    // application user owns.
+    Route::post('/gesoft-live-chat/agent/{conversation_id}/to-chat', [
+        'uses' => 'AgentController@toChat',
+    ])->name('gesoftlivechat.agent.to_chat');
+
     Route::post('/gesoft-live-chat/agent/{conversation_id}/typing', [
         'uses' => 'AgentController@typing',
     ])->name('gesoftlivechat.agent.typing');

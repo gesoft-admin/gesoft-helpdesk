@@ -55,6 +55,20 @@ class AppConversation extends Model
     }
 
     /**
+     * Whether an application user of this conversation's customer owns it:
+     * the same two conditions as `owned()`, asked from the conversation's side.
+     *
+     * What "Switch to chat" stands on. A ticket only an email reached cannot
+     * become a chat, because nobody could be in it to read the answers.
+     */
+    public static function linkedToCustomer(Conversation $conversation)
+    {
+        return self::where('conversation_id', $conversation->id)
+            ->whereIn('identity_id', AppIdentity::where('customer_id', $conversation->customer_id)->select('id'))
+            ->exists();
+    }
+
+    /**
      * The conversation this identity means by `$conversation_id`, or null.
      *
      * Two things have to be true and neither is optional. There is a row

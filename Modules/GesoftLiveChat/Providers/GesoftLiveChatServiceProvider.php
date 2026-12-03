@@ -192,8 +192,27 @@ class GesoftLiveChatServiceProvider extends ServiceProvider
         // "Are you still there?" and "Block visitor…" in the conversation's
         // More Actions menu, on chat conversations only — the hook fires on
         // every conversation, and neither means anything on an email one.
+        //
+        // On an email conversation, "Switch to chat" instead, and only on one
+        // an application user owns: an offline message left before
+        // application chats stayed chats, which the customer has since opened
+        // from their history in the application. See AgentController@toChat.
         \Eventy::addAction('conversation.append_action_buttons', function ($conversation, $mailbox) {
-            if (!$conversation || !$conversation->isChat()) {
+            if (!$conversation) {
+                return;
+            }
+
+            if (!$conversation->isChat()) {
+                if ($conversation->type == \App\Conversation::TYPE_EMAIL
+                    && $conversation->state == \App\Conversation::STATE_PUBLISHED
+                    && auth()->user() && auth()->user()->can('update', $conversation)
+                    && \Modules\GesoftLiveChat\Entities\AppConversation::linkedToCustomer($conversation)
+                ) {
+                    echo \View::make('gesoftlivechat::partials/to_chat', [
+                        'conversation' => $conversation,
+                    ])->render();
+                }
+
                 return;
             }
 

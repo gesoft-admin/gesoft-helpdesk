@@ -9,11 +9,13 @@ use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Modules\GesoftLiveChat\Entities\AgentPresence;
+use Modules\GesoftLiveChat\Entities\AppConversation;
 use Modules\GesoftLiveChat\Entities\ChatBlock;
 use Modules\GesoftLiveChat\Entities\ChatReceipt;
 use Modules\GesoftLiveChat\Entities\ChatSession;
 use Modules\GesoftLiveChat\Entities\ErrorReport;
 use Modules\GesoftLiveChat\Support\Blocking;
+use Modules\GesoftLiveChat\Support\OfflineReply;
 use Modules\GesoftLiveChat\Support\Presence;
 use Modules\GesoftLiveChat\Support\Typing;
 
@@ -168,6 +170,50 @@ class AgentController extends Controller
             'source_via'         => Thread::PERSON_USER,
             'source_type'        => Thread::SOURCE_TYPE_WEB,
             'customer_id'        => $conversation->customer_id,
+        ]);
+
+        return response()->json(['status' => 'success']);
+    }
+
+    /**
+     * Turn an email conversation an application user owns into a chat.
+     *
+     * For the offline messages left before an application chat opened while
+     * nobody was available stayed a chat: those became email tickets, and when
+     * the customer opens one from their history the panel is live while the
+     * agent's side still answers by email. FreeScout has no way to change a
+     * conversation's type, so this is it.
+     *
+     * The conversation is marked as an offline chat as well, so a reply still
+     * goes by email if the customer has left by the time it is written — the
+     * same promise an offline chat makes. Nothing else changes: threads,
+     * status, assignee and the customer stay as they are.
+     */
+    public function toChat(Request $request, $conversation_id)
+    {
+        $conversation = Conversation::findOrFail($conversation_id);
+        $this->authorize('update', $conversation);
+
+        // Done already, in another tab. The agent wanted a chat, and it is one.
+        if ($conversation->isChat()) {
+            return response()->json(['status' => 'success']);
+        }
+
+        if ($conversation->type != Conversation::TYPE_EMAIL
+            || $conversation->state != Conversation::STATE_PUBLISHED
+            || !AppConversation::linkedToCustomer($conversation)
+        ) {
+            return response()->json(['status' => 'error', 'msg' => __('Only a conversation a customer has in the application can become a chat.')], 422);
+        }
+
+        $conversation->type = Conversation::TYPE_CHAT;
+        $conversation->channel = (int) config('gesoftlivechat.channel');
+        $conversation->setMeta(OfflineReply::META, time());
+        $conversation->save();
+
+        \Log::info('GesoftLiveChat: conversation switched to chat', [
+            'conversation_id' => $conversation->id,
+            'user_id'         => auth()->id(),
         ]);
 
         return response()->json(['status' => 'success']);

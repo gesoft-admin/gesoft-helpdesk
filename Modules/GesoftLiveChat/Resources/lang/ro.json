@@ -86,5 +86,8 @@
     "The application is asking to replace the key of a connection this helpdesk does not have.": "Aplicația cere să înlocuiască cheia unei conexiuni pe care acest helpdesk nu o are.",
     "The application sent a key that is not valid.": "Aplicația a trimis o cheie care nu este validă.",
     "The application did not say what it is called.": "Aplicația nu și-a trimis numele.",
-    "Could not connect the application. Try again.": "Aplicația nu a putut fi conectată. Încearcă din nou."
+    "Could not connect the application. Try again.": "Aplicația nu a putut fi conectată. Încearcă din nou.",
+    "Switch to chat": "Trece în chat",
+    "Switch this conversation to chat? Your replies then reach the customer in the application, and also by email if they have left.": "Treci conversația în chat? Răspunsurile tale ajung apoi la client în aplicație și, dacă a ieșit, și pe email.",
+    "Only a conversation a customer has in the application can become a chat.": "Numai o conversație pe care clientul o are în aplicație poate fi trecută în chat."
 }

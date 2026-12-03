@@ -183,13 +183,17 @@ check('spam is still not replied into, nor moved elsewhere', [res.status, convOf
 
 // ------------------------------------------ 6: a message left outside hours
 
+// From an application it is a chat now (Support/OfflineReply), so with one
+// already open it goes into that one rather than opening a second.
 const leftBody = `Lasat offline ${RUN}`;
-check('a message left outside hours is accepted', (await call('offline', { app_token: app, message: leftBody })).body.status, 'success');
+const left = await call('offline', { app_token: app, message: leftBody });
+check('a message left outside hours is accepted', left.body.status, 'success');
+check('  with a chat token, not a thank-you', typeof left.body.token, 'string');
 const leftConv = convOf(leftBody);
-check('  as an email conversation', one(`select type from conversations where id=${leftConv}`), '1');
+check('  into the chat they are already in', leftConv, convA);
 const history = (await call('app/history', { app_token: app })).body.conversations || [];
-check('  in the history of the person who left it', history.some((c) => String(c.id) === leftConv), true);
-check('  without becoming the chat they are in', one(`select conversation_id from gesoft_live_chat_app_identities where id=${identity}`), convA);
+check('  which is in their history', history.some((c) => String(c.id) === leftConv), true);
+check('  still one open chat', openChats(), '1');
 
 // What this run opened is closed again.
 await sleep(200);

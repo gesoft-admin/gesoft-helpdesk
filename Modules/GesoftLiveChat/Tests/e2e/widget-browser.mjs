@@ -442,6 +442,35 @@ if (convD) opened.push(convD);
 check('  and it became an email conversation', one(`select type from conversations where id=${convD}`), '1');
 check('  with no chat token left in the tab', await token(d), null);
 await d.close();
+
+// The form gives way to a chat when somebody comes in: the panel asks again
+// every half minute while it is open with no conversation. What the visitor
+// had written goes with them, and nothing is sent on their behalf.
+let w = null;
+for (let attempt = 0; attempt < 4; attempt++) {
+  agentsAway();
+  w = await tab();
+  await openBubble(w, 'offline');
+  if ((await mode(w)) === 'offline' || attempt === 3) break;
+  await w.close();
+  await sleep(1500);
+}
+await w.ev(`(() => {
+  const s = ${R}.querySelector('.offline');
+  s.querySelector('[name=name]').value = 'E2E revenire ${RUN}';
+  s.querySelector('[name=email]').value = 'e2e-back-${RUN}@gesoft.test';
+  s.querySelector('[name=message]').value = 'Scris cat nu era nimeni ${RUN}';
+  ${R}.activeElement && ${R}.activeElement.blur();
+  return true;
+})()`);
+agentsPresent();
+const moved = await waitFor(w.ev, `${R}.querySelector('.panel').getAttribute('data-mode') === 'intro'`, 45000);
+check('an agent coming in turns the message form into the chat', moved, true);
+check('  the header says we are online', await w.ev(`${R}.querySelector('.status-text').textContent`), 'Suntem online');
+check('  with the name carried over', await w.ev(`${R}.querySelector('.intro [name=name]').value`), `E2E revenire ${RUN}`);
+check('  and what they wrote', await w.ev(`${R}.querySelector('.intro [name=message]').value`), `Scris cat nu era nimeni ${RUN}`);
+check('  nothing was sent for them', one(`select count(*) from threads where body like 'Scris cat nu era nimeni ${RUN}%'`), '0');
+await w.close();
 agentsPresent();
 
 check('no script errors in any page', errors, []);

@@ -703,18 +703,18 @@ if (APP_TOKEN) {
   check('  with the same answer a conversation that does not exist would give',
     (await call('app/conversation', { app_token: two_token, conversation_id: 999999999 })).status, 404);
 
-  // A message left outside hours is theirs too, and in their history.
+  // A message left outside hours is theirs too, and in their history. From an
+  // application it is a chat now (Support/OfflineReply), so it goes into the
+  // chat this person already has open rather than opening a second.
   const leftBody = `Mesaj lasat offline ${RUN}`;
   const left = await call('offline', { app_token: one_token, message: leftBody, lang: 'ro' });
   check('a message left outside hours is accepted', left.body.status, 'success');
   const leftConv = one(`select conversation_id from threads where body='${leftBody}'`);
-  check('  as an email conversation', one(`select type from conversations where id=${leftConv}`), '1');
+  check('  into the chat they are already in', String(leftConv), String(mine));
   check('  in the history of the person who left it',
     ((await call('app/history', { app_token: one_token })).body.conversations || []).some((c) => String(c.id) === String(leftConv)), true);
   check('  and not in the other\'s, though they share the customer',
     ((await call('app/history', { app_token: two_token })).body.conversations || []).length, 0);
-  check('  without becoming the chat they are in',
-    one(`select conversation_id from gesoft_live_chat_app_identities where external_id='pair-one-${RUN}'`), mine);
 
   sql(`update conversations set status=3 where id in (${mine}, ${leftConv})`);
 } else {

@@ -317,6 +317,8 @@
     // guessed at.
     var viewing = null;
     var readOnly = false;
+    // The id of the live chat, where the server has named it.
+    var liveId = null;
     // Whether this person has any conversations at all, and how many answers
     // they have not read -- both from the server, both across every
     // conversation, and neither one this page's to invent.
@@ -875,7 +877,14 @@
 
     // --------------------------------------------------------------- session
 
-    function remember(t) {
+    function remember(t, id) {
+        // The first message made a conversation of what had none: what was
+        // written since belongs to it.
+        if (!token && id && drafts.live) {
+            drafts[id] = drafts.live;
+            delete drafts.live;
+        }
+        if (id || t !== token) { liveId = id || null; }
         token = t;
         try { if (store()) { store().setItem(STORE, t); } } catch (e) {}
         endBtn.hidden = false;
@@ -888,6 +897,7 @@
         toParent('SESSION_ENDED');
         try { if (store()) { store().removeItem(STORE); } } catch (e) {}
         token = null;
+        liveId = null;
         since = 0;
         seen = {};
         receipts = { delivered: 0, seen: 0, seen_at: null };
@@ -1041,6 +1051,7 @@
 
     function loadHistory() {
         openingFromHistory++;
+        if (panel.getAttribute('data-mode') === 'chat') { keepDraft(); }
         show('history');
         stopPolling();
 
@@ -1078,10 +1089,13 @@
     function openFromHistory(id) {
         // Two clicks in a row, or a click and then Back: only the last thing
         // asked for is drawn.
-        var opening = ++openingFromHistory;
+        var opening = ++openingFromHistory, held = token;
         post('app/conversation', { app_token: appToken, conversation_id: id })
             .then(function (res) {
                 if (opening !== openingFromHistory) { return; }
+                // A message on its way has made another conversation the live
+                // one, so this answer's word on which is live is out of date.
+                if (token !== held) { openFromHistory(id); return; }
                 if (!res || res.status !== 'success') {
                     note(T.errHistory);
                     return;
@@ -1112,7 +1126,7 @@
                 });
 
                 show('chat');
-                returnUnsent();
+                returnDraft();
 
                 // The live chat carries on polling; a conversation out of the
                 // history does not, because the token in hand addresses the
@@ -1198,7 +1212,7 @@
                 paintNav();
 
                 if (res.chat && res.chat.token) {
-                    remember(res.chat.token);
+                    remember(res.chat.token, res.chat.conversation_id);
                     since = res.chat.since || 0;
                     pollNow();
                     startPolling();
@@ -1431,7 +1445,7 @@
         fresh();
         since = 0;
         show('chat');
-        returnUnsent();
+        returnDraft();
 
         if (token) {
             pollNow();
@@ -1529,13 +1543,16 @@
 
     // What the server keeps of one message; it cuts the rest without a word.
     var LONGEST = 4000;
-    // Words that could not go back in the box at once: what was being typed
-    // when a refused message took its place, and refused messages of a
-    // conversation that is not on screen, by conversation ('live' or an id).
+    // What was being typed when a refused message took its place in the box and
+    // the two together were too long. It follows once that one is sent.
     var waiting = [];
-    var unsent = {};
+    // What is written and not sent in the conversations not on screen, by
+    // conversation. Never in another one's box: from there it would be sent to
+    // the wrong place.
+    var drafts = {};
 
-    function conversationKey() { return viewing === null ? 'live' : String(viewing); }
+    // The id of the conversation on screen; 'live' for one not started yet.
+    function conversationKey() { return String(viewing !== null ? viewing : liveId || 'live'); }
 
     // A refused message back in the box, in front of anything written since.
     function putBack(text) {
@@ -1548,11 +1565,20 @@
         grow();
     }
 
-    function returnUnsent() {
-        var key = conversationKey(), text = unsent[key];
-        if (!text) { return; }
-        delete unsent[key];
-        putBack(text);
+    // Leaving a conversation, and coming to one.
+    function keepDraft() {
+        var parts = [input.value].concat(waiting).filter(function (part) { return part.trim() !== ''; });
+        if (parts.length) { drafts[conversationKey()] = parts; }
+        waiting = [];
+        input.value = '';
+        typedAt = 0;
+        grow();
+    }
+
+    function returnDraft() {
+        var key = conversationKey(), parts = drafts[key] || [];
+        delete drafts[key];
+        parts.reverse().forEach(putBack);
     }
 
     // What the agent said last, when a refused message is how we learn that
@@ -1612,10 +1638,10 @@
         var onScreen = screen, wroteIn = conversationKey();
         function takeBack() {
             if (row && row.parentNode) { row.parentNode.removeChild(row); }
-            if (screen === onScreen) { putBack(text); return; }
-            unsent[wroteIn] = text + (unsent[wroteIn] ? '\n' + unsent[wroteIn] : '');
-            if (panel.getAttribute('data-mode') === 'chat' && conversationKey() === wroteIn) { returnUnsent(); }
-            else { note(T.errElsewhere); }
+            var there = panel.getAttribute('data-mode') === 'chat' && conversationKey() === wroteIn;
+            if (screen === onScreen && panel.getAttribute('data-mode') !== 'history' || there) { putBack(text); return; }
+            drafts[wroteIn] = [text].concat(drafts[wroteIn] || []);
+            note(T.errElsewhere);
         }
 
         // A conversation opened from the history is answered where it is, not
@@ -1670,15 +1696,9 @@
                         if (!here) { return; }
                         var said = function () { if (screen === onScreen) { note(explain(res)); } };
                         if (payload.token) { lastWords(payload.token, from, onScreen).then(said); } else { said(); }
-                        // Without the form there is nothing to fill in again:
-                        // the words are back in the box, and Send opens a new
-                        // conversation with them.
-                        if (ASK) {
-                            intro.querySelector('[name=message]').value = input.value;
-                            input.value = '';
-                            grow();
-                            show('intro');
-                        }
+                        // The words are back in the box and the conversation
+                        // stays readable. Send opens a new one with them, or
+                        // takes them to the introduction where there is one.
                         return;
                     }
 
@@ -1706,8 +1726,8 @@
                 // as it is. The live chat, if that is where they are, is drawn
                 // again, since this may have changed which one it is.
                 if (screen !== onScreen) {
-                    if (res.token) { remember(res.token); }
-                    else if (res.chat && res.chat.token) { remember(res.chat.token); }
+                    if (res.token) { remember(res.token, res.conversation_id); }
+                    else if (res.chat && res.chat.token) { remember(res.chat.token, res.conversation_id); }
                     if (path === 'app/reply') { hasHistory = true; paintNav(); }
                     if (panel.getAttribute('data-mode') !== 'chat' || viewing !== null) {
                         if (EMBED) { endBtn.hidden = true; }
@@ -1731,7 +1751,7 @@
                     paintNav();
 
                     if (res.chat && res.chat.token) {
-                        remember(res.chat.token);
+                        remember(res.chat.token, res.conversation_id);
                         since = 0;
                     }
 
@@ -1756,7 +1776,7 @@
                     return;
                 }
 
-                if (res.token) { remember(res.token); }
+                if (res.token) { remember(res.token, res.conversation_id); }
                 if (path === 'start' && res.offline) { offlineNote(res.offline); }
 
                 // The poll pointer is not moved to this message: an agent
@@ -1774,8 +1794,11 @@
             })
             .catch(function () {
                 sendBtn.disabled = false;
+                // A poll has already brought it back from the server: it was
+                // sent, and only the answer to it was lost.
+                if (row && row.getAttribute('data-id')) { return; }
                 takeBack();
-                note(T.errNetwork);
+                if (screen === onScreen) { note(T.errNetwork); }
             });
     });
 

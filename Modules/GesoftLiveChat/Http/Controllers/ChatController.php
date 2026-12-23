@@ -335,6 +335,7 @@ class ChatController extends Controller
             'token'   => $token,
             'since'   => $result['thread']->id ?? 0,
             'id'      => $result['thread']->id ?? 0,
+            'conversation_id' => $result['conversation']->id,
             // What to tell them now, rather than after `wait_after`: they are
             // looking at a chat nobody is in.
             'offline' => $offline,

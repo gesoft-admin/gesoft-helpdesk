@@ -208,6 +208,7 @@ class AppController extends Controller
         ] + $unread + [
             'chat'    => [
                 'token' => $token,
+                'conversation_id' => $conversation->id,
                 // From the beginning: the panel is being opened on a page that
                 // has just loaded and has nothing on it, so what the person
                 // needs is the conversation, not the part of it that happened
@@ -490,6 +491,7 @@ class AppController extends Controller
             'status' => 'success',
             'chat'   => ['token' => $token, 'since' => 0],
             'id'     => $thread->id ?? 0,
+            'conversation_id' => $conversation->id,
         ]);
     }
 

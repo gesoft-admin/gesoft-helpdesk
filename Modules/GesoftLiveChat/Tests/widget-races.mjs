@@ -24,7 +24,7 @@ function check(label, got, want) {
 }
 
 // ------------------------------------------------------- the helpdesk's part
-let answers = {}, calls = [];
+let answers = {}, calls = [], dropAnswers = false;
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
   const send = (type, body) => { res.writeHead(200, { 'Content-Type': type }); res.end(body); };
@@ -37,6 +37,7 @@ const server = createServer((req, res) => {
     const name = path.replace('/gesoft-live-chat/', '');
     calls.push({ name, body });
     const answer = answers[name] ? await answers[name](body) : { status: 'success', messages: [], online: true };
+    if (answer === null && dropAnswers) return req.socket.destroy();
     send('application/json', JSON.stringify(answer));
   });
 });
@@ -190,11 +191,14 @@ try {
     h.release();
     check('the draft there is left alone, and it says what happened',
       [await until(async () => (await p.text()).includes('the other conversation was not sent'), 3000), await p.box()], [true, 'for the old one']);
-    await p.type('');
     await p.ev(`${p.R}.querySelector('.back').click(); true`);
     await until(() => p.ev(`${p.R}.querySelector('.panel').getAttribute('data-mode') === 'history'`));
     await p.ev(`${p.R}.querySelector('.back').click(); true`);
     check('the refused words wait in their own conversation', await until(async () => (await p.box()) === 'for the live chat', 3000), true);
+    await p.ev(LIST(p));
+    await until(() => p.ev(`${p.R}.querySelector('.panel').getAttribute('data-history') === 'ready'`));
+    await p.ev(`${p.R}.querySelector('.history button').click(); true`);
+    check('and so does the draft of the other', await until(async () => (await p.box()) === 'for the old one', 3000), true);
     await p.close();
   }
 
@@ -216,6 +220,27 @@ try {
     h.release();
     await sleep(400);
     check('the live chat stays', [(await p.text()).includes('LIVE-CHAT-LINE'), (await p.text()).includes('OLD-LINE')], [true, false]);
+    await p.close();
+  }
+
+  console.log('a message the poll confirmed, whose own answer was lost');
+  {
+    const h = held();
+    let stored = false;
+    answers = {
+      'app/resume': () => live,
+      'send': async () => { stored = true; await h.wait; return null; },
+      'poll': () => ({ status: 'success', since: 0, messages: stored ? [{ id: 30, from: 'visitor', body: 'sent once' }] : [] }),
+    };
+    const p = await panel();
+    await until(() => asked('poll'));
+    await p.write('sent once');
+    await until(() => p.ev(`!!${p.R}.querySelector('.row.visitor[data-id="30"]')`));
+    dropAnswers = true;
+    h.release();
+    await sleep(400);
+    dropAnswers = false;
+    check('it stays in the conversation and not in the box', [(await p.text()).includes('sent once'), await p.box()], [true, '']);
     await p.close();
   }
 

@@ -24,7 +24,7 @@ check('not an email is refused', Blocking::normalizeEmail('ana at example'), nul
 check('empty is refused', Blocking::normalizeEmail(''), null);
 
 // And an address block the same address however it is written.
-check('IPv4 kept as is', Blocking::normalizeIp('82.79.150.197'), '82.79.150.197');
+check('IPv4 kept as is', Blocking::normalizeIp('203.0.113.197'), '203.0.113.197');
 check('IPv6 written long becomes canonical', Blocking::normalizeIp('2001:0db8:0000:0000:0000:0000:0000:0001'), '2001:db8::1');
 check('IPv6 written short stays canonical', Blocking::normalizeIp('2001:db8::1'), '2001:db8::1');
 check('not an address is refused', Blocking::normalizeIp('82.79.150'), null);

@@ -917,7 +917,12 @@
     // but left there, the next conversation's first message landed under
     // them and read as the old chat carrying on, when the server had opened a
     // new one.
+    // Counts the screens, so an answer that left for one of them is not drawn
+    // on the next.
+    var screen = 0;
+
     function fresh() {
+        screen++;
         while (log.firstChild) { log.removeChild(log.firstChild); }
         seen = {};
         receipts = { delivered: 0, seen: 0, seen_at: null };
@@ -1065,9 +1070,14 @@
 
     // Open one conversation from the list. Reading it is what marks it read --
     // not listing it, and not the panel having been opened.
+    var openingFromHistory = 0;
+
     function openFromHistory(id) {
+        // Two clicks in a row: only the last one is drawn.
+        var opening = ++openingFromHistory;
         post('app/conversation', { app_token: appToken, conversation_id: id })
             .then(function (res) {
+                if (opening !== openingFromHistory) { return; }
                 if (!res || res.status !== 'success') {
                     note(T.errHistory);
                     return;
@@ -1235,11 +1245,19 @@
 
         inFlight = true;
         lastPollAt = Date.now();
+        var asked = token, onScreen = screen;
         fetch(BASE + '/gesoft-live-chat/poll?token=' + encodeURIComponent(token) + '&since=' + since + '&lang=' + LANG
             + '&typing=' + (visitorTyping() ? 1 : 0) + '&seen=' + newestAgentMessageShown())
             .then(function (r) { return r.json(); })
             .then(function (res) {
                 if (!res || res.status !== 'success') { return; }
+
+                // Another conversation has taken the screen since this was
+                // asked. Its messages belong to the old one, and so does a
+                // "closed", which would forget the token of the new one.
+                // Nothing is lost: the pointer has not moved, so the next poll
+                // brings whatever this one carried.
+                if (token !== asked || screen !== onScreen) { return; }
 
                 // Before the messages, so each is drawn with its ticks.
                 if ('receipts' in res) {
@@ -1537,12 +1555,11 @@
 
         // Not sent after all: take it back out of the conversation, where it
         // would look delivered, and give the visitor their words back.
+        // In front of anything they have started writing since.
         function takeBack() {
             if (row && row.parentNode) { row.parentNode.removeChild(row); }
-            if (!input.value) {
-                input.value = text;
-                grow();
-            }
+            input.value = text + (input.value ? '\n' + input.value : '');
+            grow();
         }
 
         // A conversation opened from the history is answered where it is, not
@@ -1591,8 +1608,14 @@
                     if (res && res.closed) {
                         stopPolling();
                         forget();
+                        takeBack();
+                        // Without the form there is nothing to fill in again:
+                        // the words are back in the box, and Send opens a new
+                        // conversation with them.
                         if (ASK) {
-                            intro.querySelector('[name=message]').value = text;
+                            intro.querySelector('[name=message]').value = input.value;
+                            input.value = '';
+                            grow();
                             show('intro');
                         }
                         return;

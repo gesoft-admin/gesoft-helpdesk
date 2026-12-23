@@ -108,33 +108,32 @@ class HelpdeskClient
     }
 
     /**
-     * Every session the backend still considers open. Only `findById()` reads
-     * this — the status poll. Start lists nothing.
+     * One open session by id, or null once the backend has closed it.
+     *
+     * Asked for by id and never looked up in the backend's list of open
+     * sessions: that list stops at a hundred, and a session past its end would
+     * read as closed while it was still running.
      */
-    public function listSessions()
+    public function findById($id)
     {
-        $rows = $this->request('GET', '/api/ops/sessions');
+        try {
+            $row = $this->request('GET', '/api/ops/'.(int) $id);
+        } catch (HelpdeskException $e) {
+            if ($e->meansAlreadyGone()) {
+                return null;
+            }
+            throw $e;
+        }
 
-        if (!is_array($rows)) {
+        // Only a plain answer about this very session may end it here.
+        if (!is_array($row) || !isset($row['id'], $row['status']) || (int) $row['id'] !== (int) $id) {
             throw new HelpdeskException(
                 HelpdeskException::KIND_BAD_RESPONSE,
-                'session list was not an array'
+                'session reply was not understood'
             );
         }
 
-        return $rows;
-    }
-
-    /** One open session by id, or null once the backend has closed it. */
-    public function findById($id)
-    {
-        foreach ($this->listSessions() as $row) {
-            if (isset($row['id']) && (int) $row['id'] === (int) $id) {
-                return $row;
-            }
-        }
-
-        return null;
+        return in_array($row['status'], ['CLOSED', 'EXPIRED'], true) ? null : $row;
     }
 
     /**
@@ -175,10 +174,24 @@ class HelpdeskClient
         return $this->request('POST', '/api/ops/'.((int) $id).'/approve');
     }
 
-    /** End the session and release whatever it held open. */
+    /**
+     * End the session and release whatever it held open. Returning means it
+     * has ended, now or before.
+     *
+     * A backend from before 2026-12-23 answers 400 both for "already closed"
+     * and for a database that refused the write, so a refusal is checked
+     * rather than believed.
+     */
     public function close($id)
     {
-        return $this->request('POST', '/api/ops/'.((int) $id).'/close');
+        try {
+            return $this->request('POST', '/api/ops/'.((int) $id).'/close');
+        } catch (HelpdeskException $e) {
+            if ($e->isConflict() && $this->findById($id) === null) {
+                return null;
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -366,8 +379,7 @@ class HelpdeskClient
             $kind = HelpdeskException::KIND_NOT_FOUND;
         } elseif ($status === 409 || $status === 400) {
             // helpdesk-rust answers a refused state change with 400 and an
-            // `{"error": …}` body — "no such session", or "cannot move session
-            // from Closed to Closed". Both mean the same thing to us.
+            // `{"error": …}` body.
             $kind = HelpdeskException::KIND_CONFLICT;
         } elseif ($status >= 500) {
             $kind = HelpdeskException::KIND_SERVER;

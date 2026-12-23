@@ -24,6 +24,7 @@ Python standard library only, so it runs wherever the test is launched from.
 """
 
 import hashlib
+from http.client import HTTPConnection
 import json
 import os
 import re
@@ -303,6 +304,21 @@ check("end answers 200", r[0], 200)
 check("  writes one 'ended' line", lines(ce, 100), "1")
 check("  and closes the conversation", one(f"select status from conversations where id={ce}"), "3")
 check("  and the token opens nothing afterwards", poll(te).get("closed"), True)
+# Opened again, by an agent or from the application's history: what is said
+# from then on is not for the session that ended.
+sql(f"update conversations set status=1, closed_at=null where id={ce}")
+sql(f"update gesoft_live_chat_sessions set ended_at=date_sub(ended_at, interval 60 second) where conversation_id={ce}")
+sql(f"update threads set created_at=date_sub(created_at, interval 120 second) where conversation_id={ce}")
+sql("insert into threads (conversation_id,type,body,state,status,source_via,source_type,customer_id,created_at,updated_at) "
+    f"select conversation_id,1,'after the end {RUN}',2,1,1,2,customer_id,"
+    "(select ended_at from gesoft_live_chat_sessions s where s.conversation_id=threads.conversation_id limit 1) + interval 30 second,now() "
+    f"from threads where conversation_id={ce} and type=1 order by id limit 1")
+p = poll(te)
+check("  nor, once the conversation is open again, what is said in it",
+      any(f"after the end {RUN}" in m["body"] for m in p.get("messages", [])), False)
+check("    while what was said before stays readable", len(p.get("messages", [])) > 0, True)
+check("    and the token still says closed", p.get("closed"), True)
+sql(f"update conversations set status=3, closed_at=now() where id={ce}")
 check("  not even to write", send(te, "după încheiere")[0], 404)
 http("POST", "end", {"token": te})
 check("ending twice writes no second line", lines(ce, 100), "1")
@@ -363,7 +379,18 @@ artisan("cache:clear")
 # ------------------------------------------------------------ the agent's side
 if os.environ.get("GLC_AGENT_EMAIL"):
     jar = CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+    # urllib always asks for `Connection: close`, and on the lab VM an answer of
+    # more than about 13 KB then stops half-way. Browsers keep the connection.
+    class KeptConnection(HTTPConnection):
+        def putheader(self, header, *values):
+            super().putheader(header, *(["keep-alive"] if header.lower() == "connection" else values))
+
+    class KeptHandler(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return self.do_open(KeptConnection, req)
+
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), KeptHandler())
     ua = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36"}
 
     def page(path, data=None):

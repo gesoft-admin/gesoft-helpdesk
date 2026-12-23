@@ -61,6 +61,24 @@ jobs:
       - name: Live chat offline replies
         run: php Modules/GesoftLiveChat/Tests/offline-reply.php
 
+      # Ours, and pure: who an application may speak for, what of a customer's
+      # history they may see, and what a diagnostic report may hold.
+      - name: Live chat applications, history, receipts and diagnostics
+        run: |
+          for t in apps assertion history receipts diagnostic; do
+            echo "== $t"
+            php "Modules/GesoftLiveChat/Tests/$t.php"
+          done
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # The embedded panel in a real browser against a stand-in helpdesk:
+      # answers that arrive late, and messages that are refused.
+      - name: Live chat panel, late and refused answers
+        run: node Modules/GesoftLiveChat/Tests/widget-races.mjs
+
       # Not ours at all: this reads FreeScout's own source and fails when the
       # symbols and hooks the live chat module borrows have moved. It is the
       # only check that can see an upstream merge break chat, because our own

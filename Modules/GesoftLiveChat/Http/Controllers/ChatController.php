@@ -480,7 +480,10 @@ class ChatController extends Controller
      *
      * A closed conversation still answers with what is left to read — the
      * agent's last words usually arrive together with the close — and says it
-     * is closed. After that the token is good for nothing.
+     * is closed. A session that has ended reads nothing said after its end:
+     * the conversation can be opened again, by an agent or from the
+     * application's history, and a visitor who was blocked, or whoever holds
+     * the token of a tab long gone, must not follow it from there.
      *
      * `notice` asks the bubble to tell a visitor who has waited `wait_after`
      * seconds without an answer that somebody will be with them, or that
@@ -515,6 +518,9 @@ class ChatController extends Controller
             ->whereIn('type', [Thread::TYPE_CUSTOMER, Thread::TYPE_MESSAGE])
             ->where('state', Thread::STATE_PUBLISHED)
             ->where('id', '>', $since)
+            ->when($session->ended_at, function ($query, $ended_at) {
+                $query->where('created_at', '<=', $ended_at);
+            })
             ->orderBy('id')
             ->get();
 
@@ -572,7 +578,10 @@ class ChatController extends Controller
             if ($newest_agent_message) {
                 $receipt->visitorReceived($newest_agent_message);
             }
-            $receipt->visitorSaw($request->input('seen'));
+            // Nor may an ended session vouch for messages it was never given.
+            if (!$session->ended_at) {
+                $receipt->visitorSaw($request->input('seen'));
+            }
 
             // No time: when an agent read the visitor's message is for agents.
             $show_seen = (bool) config('gesoftlivechat.receipts_seen_to_visitor');

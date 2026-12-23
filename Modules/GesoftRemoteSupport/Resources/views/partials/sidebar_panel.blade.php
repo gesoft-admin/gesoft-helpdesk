@@ -81,7 +81,7 @@
                     @endif
                 </select>
             @endif
-            <button type="button" class="btn btn-primary btn-sm gesoft-rs-start" @if ($session->isStarting()) disabled @endif
+            <button type="button" class="btn btn-primary btn-sm gesoft-rs-start" @if ($session->isBusy()) disabled data-busy="1" @endif
                     data-label-start="{{ __('Start Remote Support') }}"
                     data-label-renew="{{ __('Resend link') }}">
                 {{ $session->isActive() ? __('Resend link') : __('Start Remote Support') }}

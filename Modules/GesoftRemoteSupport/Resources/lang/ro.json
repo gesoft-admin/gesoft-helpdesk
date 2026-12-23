@@ -64,5 +64,6 @@
     "Unlock the chat visitor's address": "Deblochează adresa vizitatorului din chat",
     "Unlocked address": "Adresă deblocată",
     "Unlocking the visitor's address is only for an open session with the official RustDesk app.": "Deblocarea adresei vizitatorului este doar pentru o sesiune deschisă cu aplicația RustDesk oficială.",
-    "The session changed while the address was being unlocked. Check its status, and unlock again if needed.": "Sesiunea s-a schimbat în timp ce se debloca adresa. Verificați starea ei și deblocați din nou dacă e nevoie."
+    "The session changed while the address was being unlocked. Check its status, and unlock again if needed.": "Sesiunea s-a schimbat în timp ce se debloca adresa. Verificați starea ei și deblocați din nou dacă e nevoie.",
+    "The customer cannot connect: our firewall did not open for their address. Press Resend link and ask them to try again; if it repeats, check the server.": "Clientul nu se poate conecta: firewall-ul nostru nu s-a deschis pentru adresa lui. Apăsați „Retrimite linkul” și rugați-l să încerce din nou; dacă se repetă, verificați serverul."
 }

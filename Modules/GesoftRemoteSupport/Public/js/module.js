@@ -134,7 +134,10 @@
         startLabel(!!state.is_active);
         p.find('.gesoft-rs-close').prop('disabled', !state.is_active);
 
-        if (state.is_active) {
+        p.find('.gesoft-rs-close').data('was-active', !!state.is_active);
+        // A start under way too: it may be a colleague's, or one whose request
+        // died, and only the server can say when Start may be pressed again.
+        if (state.is_active || state.is_busy) {
             startPolling();
         } else {
             stopPolling();
@@ -216,7 +219,8 @@
             }
             if (response && response.status === 'success') {
                 failures = 0;
-                p.find('.gesoft-rs-msg').removeClass('text-danger').text('');
+                var warning = (response.state && response.state.warning) || '';
+                p.find('.gesoft-rs-msg').toggleClass('text-danger', !!warning).text(warning);
             } else {
                 noteFailure((response && response.msg) || T.unavailable);
             }
@@ -235,7 +239,6 @@
     }
 
     function startPolling() {
-        panel().find('.gesoft-rs-close').data('was-active', true);
         if (timer) {
             return;
         }
@@ -244,7 +247,6 @@
     }
 
     function stopPolling() {
-        panel().find('.gesoft-rs-close').data('was-active', false);
         if (timer) {
             clearInterval(timer);
             timer = null;
@@ -460,6 +462,9 @@
     $(function () {
         if (!panel().find('.gesoft-rs-close').prop('disabled')) {
             panel().find('.gesoft-rs-start').data('renew', true);
+            panel().find('.gesoft-rs-close').data('was-active', true);
+            startPolling();
+        } else if (panel().find('.gesoft-rs-start').data('busy')) {
             startPolling();
         }
 

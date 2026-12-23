@@ -54,7 +54,13 @@ class HelpdeskException extends \Exception
      */
     public function meansAlreadyGone()
     {
-        return $this->kind === self::KIND_NOT_FOUND || $this->kind === self::KIND_CONFLICT;
+        return $this->kind === self::KIND_NOT_FOUND;
+    }
+
+    /** The backend refused the change; what it was refused for is unknown. */
+    public function isConflict()
+    {
+        return $this->kind === self::KIND_CONFLICT;
     }
 
     /**

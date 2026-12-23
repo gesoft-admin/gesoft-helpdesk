@@ -52,11 +52,63 @@ check('official is sent once it is offered', $ask('official'), 'official');
 check('the store still needs its own switch', $ask('store'), null);
 check('anything else is the usual exe', $ask('cd'), null);
 
+// ------------------------------------------------- a start that never finished
+$start = new RemoteSession(['conversation_id' => 0, 'status' => RemoteSession::STATUS_STARTING]);
+$start->started_at = now();
+check('a start under way keeps Start off', $start->toState()['is_busy'], true);
+$start->started_at = now()->subSeconds((int) config('gesoftremotesupport.start_lock_seconds', 60) + 1);
+check('one whose request died gives Start back', $start->toState()['is_busy'], false);
+check('  and does not go on saying it is starting', $start->statusLabel(), __('Not started'));
+
+// -------------------------------------------- what the backend's answers mean
+class ScriptedClient extends HelpdeskClient
+{
+    public $answers = [];
+
+    protected function request($method, $path, array $json = null)
+    {
+        $answer = array_shift($this->answers);
+        if ($answer instanceof Exception) {
+            throw $answer;
+        }
+
+        return $answer;
+    }
+}
+$scripted = function (array $answers, $call) {
+    $c = new ScriptedClient();
+    $c->answers = $answers;
+    try {
+        $row = $c->$call(7);
+
+        return $row === null ? 'ended' : $row['status'];
+    } catch (Modules\GesoftRemoteSupport\Exceptions\HelpdeskException $e) {
+        return $e->meansAlreadyGone() ? 'gone' : 'error';
+    }
+};
+$err = function ($kind) {
+    return new Modules\GesoftRemoteSupport\Exceptions\HelpdeskException($kind, 'scripted');
+};
+$X = Modules\GesoftRemoteSupport\Exceptions\HelpdeskException::class;
+check('a running session is found', $scripted([['id' => 7, 'status' => 'READY']], 'findById'), 'READY');
+check('a closed one has ended', $scripted([['id' => 7, 'status' => 'CLOSED']], 'findById'), 'ended');
+check('an unknown one has ended', $scripted([$err($X::KIND_NOT_FOUND)], 'findById'), 'ended');
+check('a backend error is not an end', $scripted([$err($X::KIND_SERVER)], 'findById'), 'error');
+check('nor is an answer about something else', $scripted([['id' => 8, 'status' => 'CLOSED']], 'findById'), 'error');
+check('a refused close of a running session is an error', $scripted([$err($X::KIND_CONFLICT), ['id' => 7, 'status' => 'READY']], 'close'), 'error');
+check('a refused close of an ended one is done', $scripted([$err($X::KIND_CONFLICT), ['id' => 7, 'status' => 'CLOSED']], 'close'), 'ended');
+check('a close that failed on the server is an error', $scripted([$err($X::KIND_SERVER)], 'close'), 'error');
+
 // ---------------------------------------------------------- what the panel shows
 $s = new RemoteSession(['conversation_id' => 0, 'status' => RemoteSession::STATUS_ACTIVE]);
 $s->applyRemoteRow(['status' => 'APPROVED', 'delivery' => 'official', 'customer_ip' => '198.51.100.70']);
 check('the listing\'s delivery is kept', $s->delivery, 'official');
 check('the official session\'s admitted address is kept', $s->customer_ip, '198.51.100.70');
+check('nothing is said while the firewall opened', $s->toState()['warning'], '');
+$s->applyRemoteRow(['status' => 'APPROVED', 'firewall_refused' => true]);
+check('a refused firewall is said', $s->toState()['warning'] !== '', true);
+$s->applyRemoteRow(['status' => 'APPROVED', 'firewall_refused' => false]);
+check('  and taken back once it opens', $s->toState()['warning'], '');
 check('the panel shows the address while it runs', $s->toState()['customer_ip'], '198.51.100.70');
 check('the panel knows it is the official app', $s->toState()['is_official'], true);
 $s->applyRemoteRow(['customer_ip' => 'not an address']);

@@ -100,6 +100,18 @@ class RemoteSession extends Model
         return $this->isActive() && $this->isOfficial() && $this->customer_ip ? $this->customer_ip : '';
     }
 
+    /**
+     * The backend could not open its firewall for this customer. Said for as
+     * long as the backend says it, and not kept on the row.
+     */
+    public $firewall_refused = false;
+
+    /** A start that is still under way, as opposed to one that died. */
+    public function isBusy()
+    {
+        return $this->isStarting() && !$this->isClaimable();
+    }
+
     public function isStarting()
     {
         return $this->status === self::STATUS_STARTING;
@@ -214,7 +226,7 @@ class RemoteSession extends Model
 
     public function statusLabel()
     {
-        if ($this->isStarting()) {
+        if ($this->isBusy()) {
             return __('Starting…');
         }
 
@@ -263,6 +275,7 @@ class RemoteSession extends Model
     public function applyRemoteRow(array $row)
     {
         $before = $this->syncedFacts();
+        $this->firewall_refused = !empty($row['firewall_refused']);
 
         if (!empty($row['status'])) {
             $this->remote_status = $row['status'];
@@ -426,7 +439,10 @@ class RemoteSession extends Model
             'same_instance_label' => $this->sameInstanceLabel(),
             'expires_at'    => $this->expires_at ? $this->expires_at->toDateTimeString() : '',
             'is_active'     => $this->isActive(),
-            'is_busy'       => $this->isStarting(),
+            'is_busy'       => $this->isBusy(),
+            'warning'       => $this->isActive() && $this->firewall_refused
+                ? __('The customer cannot connect: our firewall did not open for their address. Press Resend link and ask them to try again; if it repeats, check the server.')
+                : '',
             'is_official'   => $this->isActive() && $this->isOfficial(),
             'customer_ip'   => $this->admittedAddress(),
         ];

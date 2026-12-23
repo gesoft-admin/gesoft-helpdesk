@@ -77,7 +77,7 @@ async function panel() {
   return {
     ev, R,
     text: () => ev(`${R}.querySelector('.log').textContent`),
-    box: () => ev(`${R}.querySelector('form.chat textarea, form textarea[rows="1"]').value`),
+    box: () => ev(`${R}.querySelector('textarea[rows="1"]').value`),
     write: (t) => ev(`(() => { const i = ${R}.querySelector('textarea[rows="1"]'); i.value = ${JSON.stringify(t)}; i.closest('form').requestSubmit(); return true; })()`),
     type: (t) => ev(`${R}.querySelector('textarea[rows="1"]').value = ${JSON.stringify(t)}; true`),
     close: () => cdp('Target.closeTarget', { targetId }),
@@ -85,6 +85,7 @@ async function panel() {
 }
 const held = () => { let release; const wait = new Promise((r) => { release = r; }); return { wait, release }; };
 const asked = (name) => calls.filter((c) => c.name === name).length;
+const LIST = (p) => `${p.R}.querySelector('.list, .history-btn, [class*=list]').click(); true`;
 const live = { status: 'success', history: true, chat: { token: LIVE, since: 0 } };
 
 try {
@@ -122,9 +123,11 @@ try {
   console.log('a message sent as the agent closes the conversation');
   {
     const h = held();
+    let over = false;
     answers = {
       'app/resume': () => live,
-      'send': async () => { await h.wait; return { status: 'error', closed: true, code: 'closed', msg: 'x' }; },
+      'send': async () => { await h.wait; over = true; return { status: 'error', closed: true, code: 'closed', msg: 'x' }; },
+      'poll': () => over ? { status: 'success', closed: true, since: 91, messages: [{ id: 91, from: 'agent', body: 'LAST-WORDS' }] } : { status: 'success', messages: [], since: 0 },
       'start': () => ({ status: 'success', token: 'c'.repeat(64), id: 1, since: 1 }),
     };
     const p = await panel();
@@ -135,6 +138,7 @@ try {
     h.release();
     check('the words are back, before what was being typed',
       await until(async () => (await p.box()) === 'a long description\nand one more thing', 3000), true);
+    check('what the agent said last is shown', await until(async () => (await p.text()).includes('LAST-WORDS'), 3000), true);
     await p.write(await p.box());
     check('and Send opens a new conversation with them',
       await until(() => calls.some((c) => c.name === 'start' && c.body.includes('a long description')), 3000), true);
@@ -162,6 +166,76 @@ try {
     h.release();
     await sleep(400);
     check('the last one clicked stays', [(await p.text()).includes('SECOND'), (await p.text()).includes('FIRST')], [true, false]);
+    await p.close();
+  }
+
+  console.log('a refusal that arrives after another conversation was opened');
+  {
+    const h = held();
+    answers = {
+      'app/resume': () => live,
+      'send': async () => { await h.wait; return { status: 'error', code: 'too_many', msg: 'x' }; },
+      'app/history': () => ({ status: 'success', conversations: [{ id: 5, subject: 'Old', status: 'closed' }] }),
+      'app/conversation': () => ({ status: 'success', id: 5, can_reply: true, status_key: 'closed', messages: [{ id: 10, from: 'agent', body: 'OLD-LINE' }] }),
+    };
+    const p = await panel();
+    await until(() => asked('poll'));
+    await p.write('for the live chat');
+    await until(() => asked('send'));
+    await p.ev(LIST(p));
+    await until(() => p.ev(`!!${p.R}.querySelector('.history button')`));
+    await p.ev(`${p.R}.querySelector('.history button').click(); true`);
+    await until(async () => (await p.text()).includes('OLD-LINE'));
+    await p.type('for the old one');
+    h.release();
+    check('the draft there is left alone, and it says what happened',
+      [await until(async () => (await p.text()).includes('the other conversation was not sent'), 3000), await p.box()], [true, 'for the old one']);
+    await p.type('');
+    await p.ev(`${p.R}.querySelector('.back').click(); true`);
+    await until(() => p.ev(`${p.R}.querySelector('.panel').getAttribute('data-mode') === 'history'`));
+    await p.ev(`${p.R}.querySelector('.back').click(); true`);
+    check('the refused words wait in their own conversation', await until(async () => (await p.box()) === 'for the live chat', 3000), true);
+    await p.close();
+  }
+
+  console.log('a conversation clicked, and then Back before it answered');
+  {
+    const h = held();
+    answers = {
+      'app/resume': () => live,
+      'poll': () => ({ status: 'success', messages: [{ id: 90, from: 'agent', body: 'LIVE-CHAT-LINE' }], since: 90 }),
+      'app/history': () => ({ status: 'success', conversations: [{ id: 5, subject: 'Old', status: 'closed' }] }),
+      'app/conversation': async () => { await h.wait; return { status: 'success', id: 5, can_reply: true, status_key: 'closed', messages: [{ id: 10, from: 'agent', body: 'OLD-LINE' }] }; },
+    };
+    const p = await panel();
+    await until(() => asked('poll'));
+    await p.ev(LIST(p));
+    await until(() => p.ev(`!!${p.R}.querySelector('.history button')`));
+    await p.ev(`${p.R}.querySelector('.history button').click(); ${p.R}.querySelector('.back').click(); true`);
+    await until(async () => (await p.text()).includes('LIVE-CHAT-LINE'));
+    h.release();
+    await sleep(400);
+    check('the live chat stays', [(await p.text()).includes('LIVE-CHAT-LINE'), (await p.text()).includes('OLD-LINE')], [true, false]);
+    await p.close();
+  }
+
+  console.log('words too long to go back together');
+  {
+    const h = held();
+    let sends = 0;
+    answers = {
+      'app/resume': () => live,
+      'send': async () => { if (++sends > 1) return { status: 'success', id: 7 }; await h.wait; return { status: 'error', code: 'x' }; },
+    };
+    const p = await panel();
+    await until(() => asked('poll'));
+    await p.write('a'.repeat(3500));
+    await until(() => asked('send'));
+    await p.type('b'.repeat(1000));
+    h.release();
+    check('the refused message comes back whole and alone', await until(async () => (await p.box()) === 'a'.repeat(3500), 3000), true);
+    await p.write('a'.repeat(3500));
+    check('and the other follows once it is sent', await until(async () => (await p.box()) === 'b'.repeat(1000), 3000), true);
     await p.close();
   }
 } finally {

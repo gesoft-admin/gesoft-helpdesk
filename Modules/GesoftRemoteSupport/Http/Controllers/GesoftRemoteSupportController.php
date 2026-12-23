@@ -241,6 +241,7 @@ class GesoftRemoteSupportController extends Controller
             return $this->success($session);
         }
 
+        $asked = $session->helpdesk_session_id;
         if ($session->helpdesk_session_id) {
             $client = new HelpdeskClient();
             if (!$client->isConfigured()) {
@@ -266,7 +267,13 @@ class GesoftRemoteSupportController extends Controller
         // row. It is the record of what this conversation was given access to,
         // and deleting it would leave the audit trail only on the backend.
         $session->markClosed();
-        $session->save();
+        if (!$session->saveForBackendSession($asked)) {
+            // Closed by a poll and started again while the backend answered:
+            // the row is another session's now, and that one is running.
+            $session = RemoteSession::forConversation($conversation->id);
+
+            return $this->success($session);
+        }
 
         \Log::info(self::LOG_PREFIX.': conversation '.$conversation->id
             .' closed helpdesk session '.$session->helpdesk_session_id);

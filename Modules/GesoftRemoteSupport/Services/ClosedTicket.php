@@ -68,14 +68,14 @@ class ClosedTicket
             if ($row === null) {
                 $expired = $session->expires_at && $session->expires_at->isPast();
                 $session->markClosed($expired ? RemoteSession::REMOTE_EXPIRED : RemoteSession::REMOTE_CLOSED);
-                $session->save();
+                $session->saveForBackendSession($session->helpdesk_session_id);
 
                 return false;
             }
 
             $session->applyRemoteRow($row);
             if ($session->remote_id) {
-                $session->save();
+                $session->saveForBackendSession($session->helpdesk_session_id);
                 \Log::info(self::LOG_PREFIX.': conversation '.$conversation->id.' '.$reason
                     .'; helpdesk session '.$session->helpdesk_session_id.' left open, customer ID '.$session->remote_id);
 
@@ -93,7 +93,7 @@ class ClosedTicket
         }
 
         $session->markClosed();
-        $session->save();
+        $session->saveForBackendSession($session->helpdesk_session_id);
 
         \Log::info(self::LOG_PREFIX.': conversation '.$conversation->id.' '.$reason
             .'; closed unused helpdesk session '.$session->helpdesk_session_id);

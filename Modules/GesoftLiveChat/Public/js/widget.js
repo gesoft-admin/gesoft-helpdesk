@@ -107,6 +107,7 @@
             errHistory: 'Nu am putut încărca conversațiile.',
             sourceTitle: 'Codul sursă al acestui helpdesk (AGPL-3.0)',
             errNetwork: 'Nu am putut trimite. Verificați conexiunea.',
+            errElsewhere: 'Mesajul scris în cealaltă conversație nu a fost trimis. Îl găsiți acolo, în căsuța de scris.',
             errGeneric: 'Mesajul nu a putut fi trimis. Încercați din nou.'
         },
         en: {
@@ -168,6 +169,7 @@
             errHistory: 'The conversations could not be loaded.',
             sourceTitle: 'The source code of this helpdesk (AGPL-3.0)',
             errNetwork: 'Could not send. Please check your connection.',
+            errElsewhere: 'The message you wrote in the other conversation was not sent. It is waiting there, in the message box.',
             errGeneric: 'The message could not be sent. Please try again.'
         }
     };
@@ -1038,6 +1040,7 @@
     }
 
     function loadHistory() {
+        openingFromHistory++;
         show('history');
         stopPolling();
 
@@ -1073,7 +1076,8 @@
     var openingFromHistory = 0;
 
     function openFromHistory(id) {
-        // Two clicks in a row: only the last one is drawn.
+        // Two clicks in a row, or a click and then Back: only the last thing
+        // asked for is drawn.
         var opening = ++openingFromHistory;
         post('app/conversation', { app_token: appToken, conversation_id: id })
             .then(function (res) {
@@ -1108,6 +1112,7 @@
                 });
 
                 show('chat');
+                returnUnsent();
 
                 // The live chat carries on polling; a conversation out of the
                 // history does not, because the token in hand addresses the
@@ -1212,7 +1217,9 @@
         badge.hidden = true;
         toParent('UNREAD_COUNT', 0);
 
-        if (token) { pollNow(); startPolling(); }
+        // Only the live chat is polled: over the list, or a conversation out of
+        // the history, its messages would be drawn where they do not belong.
+        if (token && viewing === null && panel.getAttribute('data-mode') === 'chat') { pollNow(); startPolling(); }
         try { input.focus(); } catch (e) {}
     }
 
@@ -1417,12 +1424,14 @@
     // whatever was left on screen, because the screen may have been showing
     // somebody's conversation from March a moment ago.
     function backToChat() {
+        openingFromHistory++;
         viewing = null;
         readOnly = false;
         panel.removeAttribute('data-conversation');
         fresh();
         since = 0;
         show('chat');
+        returnUnsent();
 
         if (token) {
             pollNow();
@@ -1518,6 +1527,49 @@
         });
     });
 
+    // What the server keeps of one message; it cuts the rest without a word.
+    var LONGEST = 4000;
+    // Words that could not go back in the box at once: what was being typed
+    // when a refused message took its place, and refused messages of a
+    // conversation that is not on screen, by conversation ('live' or an id).
+    var waiting = [];
+    var unsent = {};
+
+    function conversationKey() { return viewing === null ? 'live' : String(viewing); }
+
+    // A refused message back in the box, in front of anything written since.
+    function putBack(text) {
+        var typed = input.value;
+        if (typed && text.length + 1 + typed.length > LONGEST) {
+            waiting.unshift(typed);
+            typed = '';
+        }
+        input.value = text + (typed ? '\n' + typed : '');
+        grow();
+    }
+
+    function returnUnsent() {
+        var key = conversationKey(), text = unsent[key];
+        if (!text) { return; }
+        delete unsent[key];
+        putBack(text);
+    }
+
+    // What the agent said last, when a refused message is how we learn that
+    // the conversation was closed: no poll will ask for it any more.
+    function lastWords(ended, from, onScreen) {
+        return fetch(BASE + '/gesoft-live-chat/poll?token=' + encodeURIComponent(ended) + '&since=' + from + '&lang=' + LANG)
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (screen !== onScreen) { return; }
+                ((res && res.messages) || []).forEach(function (m) {
+                    if (m.from !== 'agent' || log.querySelector('[data-id="' + Number(m.id) + '"]')) { return; }
+                    add(m.from, m.body, m.author, m.at, m.id);
+                });
+            })
+            .catch(function () { /* the note below still says it is closed */ });
+    }
+
     form.addEventListener('submit', function (e) {
         e.preventDefault();
 
@@ -1555,11 +1607,15 @@
 
         // Not sent after all: take it back out of the conversation, where it
         // would look delivered, and give the visitor their words back.
-        // In front of anything they have started writing since.
+        // If they are reading another conversation by now, the words wait for
+        // them in this one: in that box they would be sent to the wrong place.
+        var onScreen = screen, wroteIn = conversationKey();
         function takeBack() {
             if (row && row.parentNode) { row.parentNode.removeChild(row); }
-            input.value = text + (input.value ? '\n' + input.value : '');
-            grow();
+            if (screen === onScreen) { putBack(text); return; }
+            unsent[wroteIn] = text + (unsent[wroteIn] ? '\n' + unsent[wroteIn] : '');
+            if (panel.getAttribute('data-mode') === 'chat' && conversationKey() === wroteIn) { returnUnsent(); }
+            else { note(T.errElsewhere); }
         }
 
         // A conversation opened from the history is answered where it is, not
@@ -1601,14 +1657,19 @@
 
                 if (!res || res.status !== 'success') {
                     if (row && row.parentNode) { row.parentNode.removeChild(row); }
-                    note(explain(res));
+                    var here = screen === onScreen;
+                    if (here && !(res && res.closed)) { note(explain(res)); }
 
                     // The conversation ended between the last poll and this
                     // message. Start a new one with what they just wrote.
                     if (res && res.closed) {
+                        var from = since;
                         stopPolling();
-                        forget();
+                        if (token === payload.token) { forget(); }
                         takeBack();
+                        if (!here) { return; }
+                        var said = function () { if (screen === onScreen) { note(explain(res)); } };
+                        if (payload.token) { lastWords(payload.token, from, onScreen).then(said); } else { said(); }
                         // Without the form there is nothing to fill in again:
                         // the words are back in the box, and Send opens a new
                         // conversation with them.
@@ -1638,6 +1699,27 @@
                     fresh();
                     show('done');
                     return;
+                }
+
+                // They went to another conversation while this was on its way.
+                // It was sent, and that is all: what they are reading now stays
+                // as it is. The live chat, if that is where they are, is drawn
+                // again, since this may have changed which one it is.
+                if (screen !== onScreen) {
+                    if (res.token) { remember(res.token); }
+                    else if (res.chat && res.chat.token) { remember(res.chat.token); }
+                    if (path === 'app/reply') { hasHistory = true; paintNav(); }
+                    if (panel.getAttribute('data-mode') !== 'chat' || viewing !== null) {
+                        if (EMBED) { endBtn.hidden = true; }
+                    } else if (path !== 'send') {
+                        backToChat();
+                    }
+                    return;
+                }
+
+                if (waiting.length && !input.value) {
+                    input.value = waiting.shift();
+                    grow();
                 }
 
                 // The old conversation has taken over as the live one. Its

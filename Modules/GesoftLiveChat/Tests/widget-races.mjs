@@ -244,6 +244,32 @@ try {
     await p.close();
   }
 
+  console.log('a reply to an older conversation, answered after they went back to a new one');
+  {
+    const h = held();
+    answers = {
+      'app/resume': () => ({ status: 'success', history: true }),
+      'app/history': () => ({ status: 'success', history: true, conversations: [{ id: 5, subject: 'Old', status: 'closed' }] }),
+      'app/conversation': () => ({ status: 'success', id: 5, can_reply: true, status_key: 'closed', messages: [{ id: 10, from: 'agent', body: 'OLD-LINE' }] }),
+      'app/reply': async () => { await h.wait; return { status: 'success', id: 11, conversation_id: 5, chat: { token: LIVE, since: 0 } }; },
+      'poll': () => ({ status: 'success', since: 11, messages: [{ id: 10, from: 'agent', body: 'OLD-LINE' }, { id: 11, from: 'visitor', body: 'a reply' }] }),
+    };
+    const p = await panel();
+    await until(() => p.ev(`!${p.R}.querySelector('.list').hidden`));
+    await p.ev(LIST(p));
+    await until(() => p.ev(`!!${p.R}.querySelector('.history button')`));
+    await p.ev(`${p.R}.querySelector('.history button').click(); true`);
+    await until(async () => (await p.text()).includes('OLD-LINE'));
+    await p.write('a reply');
+    await until(() => asked('app/reply'));
+    await p.type('more for the old one');
+    await p.ev(`${p.R}.querySelector('.back').click(); ${p.R}.querySelector('.back').click(); true`);
+    await p.type('something new');
+    h.release();
+    check('the draft of the old one comes back in it, alone', [await until(async () => (await p.text()).includes('a reply'), 3000), await p.box()], [true, 'more for the old one']);
+    await p.close();
+  }
+
   console.log('words too long to go back together');
   {
     const h = held();

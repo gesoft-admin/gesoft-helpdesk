@@ -878,12 +878,6 @@
     // --------------------------------------------------------------- session
 
     function remember(t, id) {
-        // The first message made a conversation of what had none: what was
-        // written since belongs to it.
-        if (!token && id && drafts.live) {
-            drafts[id] = drafts.live;
-            delete drafts.live;
-        }
         if (id || t !== token) { liveId = id || null; }
         token = t;
         try { if (store()) { store().setItem(STORE, t); } } catch (e) {}
@@ -1116,7 +1110,11 @@
                 // So: the current conversation, still open, is the live chat.
                 // Everything else goes through the history, which is the path
                 // that reopens.
-                viewing = res.current && res.can_reply && res.status_key !== 'closed' ? null : res.id;
+                // And only if the token here is that conversation's: another tab
+                // may have made this one current while ours still holds the last.
+                viewing = res.current && res.can_reply && res.status_key !== 'closed'
+                    && token && (!liveId || liveId === res.id) ? null : res.id;
+                if (viewing === null) { liveId = res.id; }
                 readOnly = !res.can_reply;
                 fresh();
 
@@ -1133,7 +1131,7 @@
                 // live one and this is not it.
                 if (viewing === null) {
                     since = 0;
-                    if (token) { pollNow(); startPolling(); }
+                    if (token) { startPolling(); pollNow(); }
                 } else {
                     markSeen(res.id, res.messages || []);
                 }
@@ -1214,8 +1212,8 @@
                 if (res.chat && res.chat.token) {
                     remember(res.chat.token, res.chat.conversation_id);
                     since = res.chat.since || 0;
-                    pollNow();
                     startPolling();
+                    pollNow();
                 }
 
                 checkStatus();
@@ -1233,7 +1231,7 @@
 
         // Only the live chat is polled: over the list, or a conversation out of
         // the history, its messages would be drawn where they do not belong.
-        if (token && viewing === null && panel.getAttribute('data-mode') === 'chat') { pollNow(); startPolling(); }
+        if (token && viewing === null && panel.getAttribute('data-mode') === 'chat') { startPolling(); pollNow(); }
         try { input.focus(); } catch (e) {}
     }
 
@@ -1448,8 +1446,8 @@
         returnDraft();
 
         if (token) {
-            pollNow();
             startPolling();
+            pollNow();
         }
     }
     root.addEventListener('keydown', function (e) {
@@ -1568,10 +1566,17 @@
     // Leaving a conversation, and coming to one.
     function keepDraft() {
         var parts = [input.value].concat(waiting).filter(function (part) { return part.trim() !== ''; });
-        if (parts.length) { drafts[conversationKey()] = parts; }
+        var key = conversationKey();
+        if (parts.length) { drafts[key] = parts.concat(drafts[key] || []); }
         waiting = [];
         input.value = '';
         typedAt = 0;
+        grow();
+    }
+
+    function nextWaiting() {
+        if (!waiting.length || input.value) { return; }
+        input.value = waiting.shift();
         grow();
     }
 
@@ -1726,10 +1731,19 @@
                 // as it is. The live chat, if that is where they are, is drawn
                 // again, since this may have changed which one it is.
                 if (screen !== onScreen) {
+                    var live = panel.getAttribute('data-mode') === 'chat' && viewing === null;
+                    // Under the name it was written in, before that changes.
+                    if (live && path !== 'send') { keepDraft(); }
+                    // The first message made a conversation of what had none:
+                    // what was written since belongs to it.
+                    if (path === 'start' && res.conversation_id && drafts.live) {
+                        drafts[res.conversation_id] = drafts.live;
+                        delete drafts.live;
+                    }
                     if (res.token) { remember(res.token, res.conversation_id); }
                     else if (res.chat && res.chat.token) { remember(res.chat.token, res.conversation_id); }
                     if (path === 'app/reply') { hasHistory = true; paintNav(); }
-                    if (panel.getAttribute('data-mode') !== 'chat' || viewing !== null) {
+                    if (!live) {
                         if (EMBED) { endBtn.hidden = true; }
                     } else if (path !== 'send') {
                         backToChat();
@@ -1737,10 +1751,7 @@
                     return;
                 }
 
-                if (waiting.length && !input.value) {
-                    input.value = waiting.shift();
-                    grow();
-                }
+                nextWaiting();
 
                 // The old conversation has taken over as the live one. Its
                 // token replaces the one we held, and the poll starts again
@@ -1764,6 +1775,7 @@
                         fresh();
                         if (res.conversation_id) { panel.setAttribute('data-conversation', String(res.conversation_id)); }
                         note(res.moved === 'new' ? T.movedNew : T.movedCurrent);
+                        if (!input.value) { returnDraft(); }
                         active();
                         startPolling();
                         pollNow();
@@ -1796,7 +1808,10 @@
                 sendBtn.disabled = false;
                 // A poll has already brought it back from the server: it was
                 // sent, and only the answer to it was lost.
-                if (row && row.getAttribute('data-id')) { return; }
+                if (row && row.getAttribute('data-id')) {
+                    if (screen === onScreen) { nextWaiting(); }
+                    return;
+                }
                 takeBack();
                 if (screen === onScreen) { note(T.errNetwork); }
             });
